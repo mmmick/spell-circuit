@@ -1,0 +1,16 @@
+{
+  "name": "spell-circuit-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs",
+    "test": "godot --headless --path game --script res://tests/run_tests.gd",
+    "webtest": "node tools/webtest-all.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "trystero": "^0.27.0"
+  }
+}

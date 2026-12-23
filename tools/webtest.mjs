@@ -52,13 +52,23 @@ const begin = async (...pages) => {
   return false;
 };
 // The room grows a bit from room to room, but its doors are always on the middle lines.
+// Unseen rooms first, or the walk could go back and forth between the start and a dead end.
+const walk = { at: [0, 0], seen: new Set(['0,0']), path: [] };
 const leave = async (...pages) => {
   const { doors, room } = await stats(pages[0]);
-  const key = ['KeyW', 'KeyD', 'KeyS', 'KeyA'][[0, 1, 2, 3].find((d) => doors & (1 << d))];
+  const next = (d) => [walk.at[0] + [0, 1, 0, -1][d], walk.at[1] + [-1, 0, 1, 0][d]];
+  const open = [0, 1, 2, 3].filter((d) => doors & (1 << d));
+  const d = open.find((o) => !walk.seen.has(String(next(o)))) ?? open[0];
+  const key = ['KeyW', 'KeyD', 'KeyS', 'KeyA'][d];
   // The party starts below the middle line; side doors are reached from there too.
   await Promise.all(pages.map((p) => p.keyboard.down(key)));
   const ok = await until(pages[0], (r) => window.SCNet.stats.room !== r, room, 12000);
   await Promise.all(pages.map((p) => p.keyboard.up(key)));
+  walk.path.push('NESW'[d] + (ok ? '' : ' (failed)'));
+  if (ok) {
+    walk.at = next(d);
+    walk.seen.add(String(walk.at));
+  }
   return ok;
 };
 const joined = (p) => until(p, () => window.SCNet.stats.slot >= 0 && window.SCNet.stats.seq > 0);
@@ -134,7 +144,7 @@ const parts = {
       if ((await stats(host)).phase === PICK) await begin(host, guest);
       await leave(host, guest);
     }
-    check(await until(guest, () => !window.SCNet.stats.cleared && window.SCNet.stats.foes > 0, null, 10000), 'a fight begins behind it');
+    check(await until(guest, () => !window.SCNet.stats.cleared && window.SCNet.stats.foes > 0, null, 10000), 'a fight begins behind it, path ' + walk.path.join(' '));
     await play(host, guest);
     await host.waitForTimeout(4000);
     await guest.screenshot({ path: 'dist-test/dungeon.png' });

@@ -10,6 +10,6 @@ const run = (part, i) => new Promise((done) => {
   p.stderr.on('data', (d) => (out += d));
   p.on('close', (code) => { console.log(`--- ${part}\n${out}`); done(code); });
 });
-const codes = await Promise.all(['shimmer', 'join', 'room'].map(run));
-codes.push(await run('perf', 3));
+const codes = await Promise.all(['shimmer', 'join', 'room', 'dungeon'].map(run));
+codes.push(await run('perf', 4));
 process.exit(codes.some(Boolean) ? 1 : 0);

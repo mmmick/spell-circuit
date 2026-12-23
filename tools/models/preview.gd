@@ -9,6 +9,8 @@ const CASTERS := ["sorceress", "warlock", "druid", "archer", "alchemist", "chron
 const FOES := ["rusher", "shooter", "shield", "bomber", "splitter"]
 const BOSSES := ["warden", "bell_king"]
 const PROPS := ["pillar", "brazier", "bell", "rubble", "coffin", "banner", "prism"]
+const DUNGEON_FOES := ["lancer", "hexer", "furnace"]
+const DUNGEON_PROPS := ["chest", "fountain", "stairs", "gate", "portcullis", "anvil", "bookpile"]
 const TURNS := [0.0, 40.0, 90.0, 180.0, 270.0]
 const CLIPS := {
 	"cast": [0.0, 0.1, 0.135, 0.167, 0.267, 0.33], "throw": [0.0, 0.133, 0.2, 0.267, 0.333, 0.4],
@@ -34,6 +36,9 @@ func _run() -> void:
 		"bosses": func() -> Array: return _turntable("foe_", BOSSES, 4.6, 4.6),
 		"props": func() -> Array: return _turntable("prop_", PROPS, 2.4, 3.6),
 		"party": _party,
+		"dungeon": _dungeon,
+		"dungeon_foes": func() -> Array: return _turntable("foe_", DUNGEON_FOES, 4.0, 4.4),
+		"dungeon_props": func() -> Array: return _turntable("prop_", DUNGEON_PROPS, 3.9, 3.9),
 	}
 	for cls: String in CASTERS:
 		sheets["clips_" + cls] = _clips.bind(cls)
@@ -105,6 +110,17 @@ func _party() -> Array:
 	return nodes
 
 
+## Everything of the dungeon mode together, with an old foe, an old prop and a caster for scale.
+func _dungeon() -> Array:
+	var nodes := [_spawn("prop_gate", Vector2(-3, -4), 0), _spawn("prop_portcullis", Vector2(-3, -4), 0),
+		_spawn("prop_gate", Vector2(3, -4), 0), _spawn("foe_furnace", Vector2(0, -0.6), 0), _spawn("prop_stairs", Vector2(-4, 0), 0),
+		_spawn("prop_fountain", Vector2(4, 0), 0), _spawn("prop_brazier", Vector2(6, -3.5), 0), _spawn("caster_sorceress", Vector2(3, -2.6), 0),
+		_spawn("foe_lancer", Vector2(-3.4, 2.8), 0), _spawn("foe_lancer", Vector2(-1.6, 2.8), 50), _spawn("foe_hexer", Vector2(0.2, 2.8), 0),
+		_spawn("foe_hexer", Vector2(1.8, 2.8), 50), _spawn("foe_shooter", Vector2(3.2, 2.8), 0), _spawn("prop_chest", Vector2(5, 2.8), 0),
+		_spawn("prop_anvil", Vector2(-6, -3.5), 0), _spawn("prop_bookpile", Vector2(-6, 2.6), 0)]
+	return nodes
+
+
 func _clips(cls: String) -> Array:
 	var nodes := []
 	for row in CLIPS.size():
@@ -158,8 +174,8 @@ func _render(sheet: String, nodes: Array) -> void:
 		lo = lo.min(at)
 		hi = hi.max(at)
 	var pitch := deg_to_rad(PITCH)
-	var tall := 3.6 if sheet == "bosses" or sheet == "party" else 3.2 if sheet == "props" else 2.0
-	var size := Vector2(hi.x - lo.x + (3.6 if tall > 3.5 else 2.0), (hi.y - lo.y + 1.6) * sin(pitch) + tall * cos(pitch))
+	var tall := 3.6 if sheet in ["bosses", "party", "dungeon", "dungeon_foes", "dungeon_props"] else 3.2 if sheet == "props" else 2.0
+	var size := Vector2(hi.x - lo.x + (4.8 if sheet.begins_with("dungeon") else 3.6 if tall > 3.5 else 2.0), (hi.y - lo.y + (4.0 if sheet.begins_with("dungeon") else 1.6)) * sin(pitch) + tall * cos(pitch))
 	var middle := Vector3((lo.x + hi.x) / 2, 0, (lo.y + hi.y) / 2)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL

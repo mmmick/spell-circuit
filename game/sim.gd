@@ -2,6 +2,7 @@ extends "res://sim/foes.gd"
 ## Host-side simulation: players, picks and the flow of a run. The layers below hold the fighting.
 
 const Cards := preload("res://sim/cards.gd")
+const Dungeon := preload("res://sim/dungeon.gd")
 
 const INPUT_TIMEOUT := 0.5
 const DASH_TIME := 0.18
@@ -19,12 +20,25 @@ const PICK_PHASE_TIME := 90.0
 ## Once the host is ready, the run starts after this long even if a guest is not.
 const LOBBY_TIME := 30.0
 const MAX_PARKED := 8
+const EXIT_REACH := 1.4
+const THING_REACH := 1.3
+## The party leaves when everybody stands in the same doorway, or this long after the first one does.
+const EXIT_TIME := 6.0
+const STAIRS_TOGETHER := 2.0  # there is no way back up
+const EXIT_TOGETHER := 0.7
+const STAIRS := 4  # the way out after the four doors
 
 var builds_dirty := true
 var picks_given := 0
 var start_timer := 0.0
 var phase_left := 0.0
 var lobby_left := LOBBY_TIME
+var rooms: Array[Dungeon.Room] = []
+var here := 0
+var room_serial := 0  # changes with every room, so guests never mix two of them up
+var map_dirty := true
+var exit_vote := -1
+var exit_left := 0.0
 var parked := {}  # token -> Player that left during this run
 
 
@@ -80,6 +94,8 @@ func add_player(slot: int, cls: int, token: int = 0) -> void:
 		p.picks = picks_given
 		p.pos = Vector2(slot * 1.5 - 2.25, 1.0)
 		_set_class(p, clampi(cls, 0, Data.CLASSES.size() - 1))
+	if not rooms.is_empty():
+		_place(p)
 	players[slot] = p
 	refresh_tables()
 	if phase == Data.Phase.PICK:
@@ -146,7 +162,7 @@ func _step_player(p: Player) -> void:
 		if phase == Data.Phase.FIGHT:
 			_step_downed(p)
 		return
-	if p.cls == Data.Cls.DRUID:
+	if p.cls == Data.Cls.DRUID and (mode == Data.Mode.ARENA or foes_left() > 0):
 		heal(p, 0.8 * DT)
 	if buttons & 16 and p.dash_cd <= 0.0:
 		p.dash_cd = DASH_COOLDOWN
@@ -154,9 +170,9 @@ func _step_player(p: Player) -> void:
 		p.dash_dir = p.move.normalized() if p.move.length_squared() > 0.01 else p.aim
 	if p.dash_time > 0.0:
 		p.dash_time -= DT
-		p.pos = inside(p.pos + p.dash_dir * DASH_SPEED * DT)
+		p.pos = layout.slide(p.pos, p.pos + p.dash_dir * DASH_SPEED * DT, PLAYER_MARGIN)
 	else:
-		p.pos = inside(p.pos + p.move * PLAYER_SPEED * (1.0 + p.bonus(Data.Passive.SWIFT)) * DT)
+		p.pos = layout.slide(p.pos, p.pos + p.move * PLAYER_SPEED * (1.0 + p.bonus(Data.Passive.SWIFT)) * DT, PLAYER_MARGIN)
 	if phase == Data.Phase.FIGHT:
 		for i in Data.SLOTS:
 			if buttons & (1 << i) and p.cd[i] <= 0.0 and p.slots[i].skill >= 0:
@@ -220,6 +236,17 @@ func choose_class(slot: int, cls: int) -> bool:
 	return true
 
 
+## Only the host decides what is played.
+func set_mode(slot: int, mode_: int) -> bool:
+	if phase != Data.Phase.LOBBY or slot != 0 or mode_ < 0 or mode_ >= Data.Mode.size():
+		return false
+	if mode != mode_:
+		mode = mode_ as Data.Mode
+		room_serial = (room_serial + 1) & 255  # the view builds another hall
+		map_dirty = true
+	return true
+
+
 func set_ready(slot: int, ready: bool) -> bool:
 	if phase != Data.Phase.LOBBY or not players.has(slot):
 		return false
@@ -249,7 +276,8 @@ func _check_ready() -> void:
 func _enter_pick(picks: int) -> void:
 	phase = Data.Phase.PICK
 	picks_given += picks
-	start_timer = START_DELAY
+	start_timer = _start_delay()
+	exit_vote = -1
 	phase_left = PICK_PHASE_TIME
 	lobby_left = LOBBY_TIME
 	_echoes.clear()
@@ -259,6 +287,11 @@ func _enter_pick(picks: int) -> void:
 		p.rerolls = 1 + p.stacks(Data.Passive.LUCKY)
 		p.away = false
 		_next_offer(p)
+
+
+## Only a fight needs a moment to get ready for; between dungeon rooms nothing waits.
+func _start_delay() -> float:
+	return START_DELAY if rooms.is_empty() else 0.5
 
 
 func _next_offer(p: Player) -> void:
@@ -327,14 +360,19 @@ func _step_picks() -> void:
 			p.away = true
 			_take(p, 0)
 	if waiting:
-		start_timer = START_DELAY
+		start_timer = _start_delay()
 		return
 	start_timer -= DT
 	if start_timer <= 0.0:
 		phase = Data.Phase.FIGHT
-		wave += 1
-		emit(Data.Ev.WAVE, Vector2.ZERO, wave)
-		start_wave()
+		for slot: int in players:
+			players[slot].may_leave = false  # they may have walked into an exit behind the cards
+		if mode == Data.Mode.ARENA:
+			wave += 1
+			emit(Data.Ev.WAVE, Vector2.ZERO, wave)
+			start_wave()
+		elif rooms.is_empty():
+			_enter_floor(1)
 
 
 ## Seconds shown to one player: the own pick, else the slowest other, else the start of the fight.
@@ -370,21 +408,15 @@ func _check_fight() -> void:
 	_check_lost()  # also covers the last standing player leaving
 	if phase != Data.Phase.FIGHT:
 		return
+	if mode == Data.Mode.DUNGEON:
+		_check_room()
+		return
 	if Data.BOSS_WAVES.has(wave) and boss_hp() < 0.0:
-		# The rest of the wave falls with its boss.
-		_queue.clear()
-		for f in foes:
-			emit(Data.Ev.FOE_DIE, f.pos, f.kind)
-		foes.clear()
+		_scatter()
 	if foes_left() > 0:
 		return
 	clear_enemy_shots()
-	for slot: int in players:
-		var p: Player = players[slot]
-		if p.downed:
-			_revive(p, 0.25)
-		else:
-			heal(p, p.max_hp * 0.25)
+	_recover(0.25)
 	if wave >= Data.LAST_WAVE:
 		phase = Data.Phase.WON
 		emit(Data.Ev.WON, Vector2.ZERO)
@@ -393,10 +425,155 @@ func _check_fight() -> void:
 	_enter_pick(3 if Data.BOSS_WAVES.has(wave) else 2)
 
 
+## The rest of the foes fall with their boss.
+func _scatter() -> void:
+	_queue.clear()
+	for f in foes:
+		emit(Data.Ev.FOE_DIE, f.pos, f.kind)
+	foes.clear()
+
+
+func _recover(part: float) -> void:
+	for slot: int in players:
+		var p: Player = players[slot]
+		if p.downed:
+			_revive(p, 0.25)
+		else:
+			heal(p, p.max_hp * part)
+
+
+# Dungeon --------------------------------------------------------------------------------------
+
+func _enter_floor(number: int) -> void:
+	wave = number
+	rooms = Dungeon.generate(rng, Data.FLOORS[number - 1].rooms)
+	_enter_room(0, -1)
+
+
+## from: side of the new room where the party comes in, -1 for its middle.
+func _enter_room(index: int, from: int) -> void:
+	here = index
+	var r := rooms[index]
+	r.visited = true
+	clear_world()
+	_queue.clear()
+	_born.clear()
+	_echoes.clear()
+	layout.setup(r.half, r.tiles)
+	room_serial = (room_serial + 1) & 255
+	map_dirty = true
+	exit_vote = -1
+	entry = Vector2(0, 1.8) if from < 0 else Dungeon.entry_spot(r.half, from)
+	for slot: int in players:
+		_place(players[slot])
+	for w in r.wells:
+		add_zone(Data.Shape.ZONE, w[0], w[1], 0.0, Data.WELL_RADIUS, 1e6, Data.WELL_DAMAGE, 0, 0, 255)
+	if not r.cleared:
+		room_threat = Data.FLOORS[wave - 1].threat + Data.THREAT_DEPTH * maxi(r.depth - 1, 0) \
+			+ (Data.THREAT_COOP if players.size() > 1 else 0.0)
+		start_room(r.kind, wave - 1, (r.half.x * r.half.y) / (HALF_X * HALF_Z))
+
+
+func _place(p: Player) -> void:
+	p.pos = layout.free_spot(entry + Vector2(p.slot % 2 - 0.5, p.slot / 2 - 0.5) * 1.1, PLAYER_MARGIN)
+	p.dash_time = 0.0
+	p.safe = maxf(p.safe, 1.0)
+
+
+func _check_room() -> void:
+	var r := rooms[here]
+	if r.cleared:
+		_step_thing(r)
+		if phase == Data.Phase.FIGHT:
+			_step_exits(r)
+		return
+	if r.kind == Data.Room.BOSS and boss_hp() < 0.0:
+		_scatter()
+	if foes_left() > 0:
+		return
+	r.cleared = true
+	map_dirty = true
+	clear_enemy_shots()
+	_recover(0.3 if r.kind == Data.Room.BOSS else Data.ROOM_HEAL)
+	if r.kind == Data.Room.BOSS and wave >= Data.FLOORS.size():
+		phase = Data.Phase.WON
+		emit(Data.Ev.WON, Vector2.ZERO)
+		return
+	emit(Data.Ev.CLEAR, Vector2.ZERO, wave)
+	_enter_pick({Data.Room.BOSS: 3, Data.Room.ELITE: 2}.get(r.kind, 1))
+
+
+## Chest and font work once, for the whole party, when anybody touches them.
+func _step_thing(r: Dungeon.Room) -> void:
+	if r.used or not r.thing in [Data.Thing.CHEST, Data.Thing.FONT]:
+		return
+	for slot: int in players:
+		if players[slot].pos.length() < THING_REACH and not players[slot].downed:
+			r.used = true
+			map_dirty = true
+			if r.thing == Data.Thing.CHEST:
+				_enter_pick(2)
+			else:
+				_recover(1.0)
+				emit(Data.Ev.REVIVE, Vector2.ZERO, slot)
+			return
+
+
+## The exit a player stands in, or -1.
+func _exit_at(r: Dungeon.Room, at: Vector2) -> int:
+	for d in 4:
+		if r.links & (1 << d) and at.distance_to(Dungeon.door_spot(r.half, d)) < EXIT_REACH:
+			return d
+	return STAIRS if r.thing == Data.Thing.STAIRS and at.length() < THING_REACH else -1
+
+
+func _step_exits(r: Dungeon.Room) -> void:
+	var votes := {}
+	var up := 0
+	for slot: int in players:
+		if players[slot].downed:
+			continue
+		up += 1
+		var e := _exit_at(r, players[slot].pos)
+		if e < 0:
+			players[slot].may_leave = true
+		elif players[slot].may_leave:
+			votes[e] = votes.get(e, 0) + 1
+	var best := exit_vote if votes.has(exit_vote) else -1
+	for e: int in votes:
+		if best < 0 or votes[e] > votes[best]:
+			best = e
+	if best != exit_vote:
+		exit_vote = best
+		exit_left = EXIT_TIME
+	if best < 0:
+		return
+	if votes[best] == up:
+		exit_left = minf(exit_left, STAIRS_TOGETHER if best == STAIRS else EXIT_TOGETHER)
+	exit_left -= DT
+	if exit_left > 0.0:
+		return
+	if best == STAIRS:
+		_enter_floor(wave + 1)
+		return
+	for i in rooms.size():
+		if rooms[i].at == r.at + Dungeon.DIRS[best]:
+			_enter_room(i, (best + 2) % 4)
+			return
+
+
 func restart() -> bool:
 	if phase != Data.Phase.WON and phase != Data.Phase.LOST:
 		return false
 	clear_world()
+	rooms.clear()
+	here = 0
+	exit_vote = -1
+	layout = Layout.new()
+	entry = Vector2(0, 1)
+	room_threat = 1.0
+	room_serial = (room_serial + 1) & 255
+	map_dirty = true
 	stress = false
 	lobby_left = LOBBY_TIME
 	phase = Data.Phase.LOBBY
@@ -426,7 +603,7 @@ func restart() -> bool:
 ## Load test: keeps every cap full.
 func fill_to_caps() -> void:
 	var at := func() -> Vector2:
-		return Vector2(rng.randf_range(-11, 11), rng.randf_range(-7, 7))
+		return Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * (layout.half - Vector2.ONE)
 	while foes.size() < MAX_FOES:
 		spawn_foe(foes.size() % 5, at.call(), 20.0)
 	while zones.has(null):

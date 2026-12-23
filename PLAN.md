@@ -4,6 +4,8 @@ Working title. Co-op ARPG for 1-4 players in a dark gothic dungeon. Loot is skil
 
 Status: complete first version (2026-12-23): 12 waves, 6 classes, roguelike picks, co-op. README.md says how to build and play. CONTRACT.md describes the parts in detail and wins where the two differ. The user has not yet judged feel, readability and sound.
 
+Dungeon mode added 2026-12-23. User decisions: connected rooms, the arena stays as a second mode, 3 floors, nothing carries over between runs. The original target was 25-30 minutes a run.
+
 ## Decisions
 
 | Topic | Choice | Reason |
@@ -120,7 +122,8 @@ If step 0 networking fails, keep Godot and test a native build with a different 
 
 ## Open
 
+- Dungeon length and difficulty rest on bots only.
 - Never listened to: mix balance, repeated cast sounds, synthetic choir.
 - Balance rests on bots only: solo bots win about 1 run in 9; Warlock looks weakest.
 - Untested: weak GPUs, phones, real tab throttling, connections between different home networks.
-- Ideas kept for later: more classes and bosses, procedural rooms, reliable host migration.
+- Ideas kept for later: more classes and bosses, unlocks between runs, more room types, reliable host migration.

@@ -37,8 +37,8 @@ func run() -> void:
 	if net != "":
 		var limit := RegEx.create_from_string("MAX_PACKET = (\\d+)").search(net)
 		check(limit and int(limit.get_string(1)) >= Protocol.MAX_SNAPSHOT, "net.js accepts the largest snapshot")
-		check(net.contains("INPUT = %d, SNAP = %d, AWAY = %d, EVENTS = %d, BUILDS = %d" % [Protocol.INPUT, Protocol.SNAP,
-			Protocol.AWAY, Protocol.EVENTS, Protocol.BUILDS]), "net.js uses the same type numbers")
+		check(net.contains("INPUT = %d, SNAP = %d, AWAY = %d, EVENTS = %d, BUILDS = %d, MAP = %d" % [Protocol.INPUT, Protocol.SNAP,
+			Protocol.AWAY, Protocol.EVENTS, Protocol.BUILDS, Protocol.MAP]), "net.js uses the same type numbers")
 	_round_trip()
 	_garbage(sim)
 
@@ -105,14 +105,14 @@ func _round_trip() -> void:
 func _garbage(sim: Sim) -> void:
 	for bad: Array in [[4, 200], [4], [4, 0, 0, 0, 0, 0, 0, 0, 0, 32], [4, 0, 0, 0, 0, 0xff, 0x7f, 0, 0, 0]]:
 		check(Protocol.decode_input(PackedByteArray(bad)).is_empty(), "bad input refused")
-	for bad: Array in [[11, 0, 6, 0, 0], [11, 4, 0, 0, 0], [11, 2, 3, 0, 0], [11, 1, 2, 0, 0], [11, 2, 0], [10, 0, 0, 0, 0]]:
+	for bad: Array in [[11, 0, 6, 0, 0], [11, 5, 0, 0, 0], [11, 4, 2, 0, 0], [11, 2, 3, 0, 0], [11, 1, 2, 0, 0], [11, 2, 0], [10, 0, 0, 0, 0]]:
 		check(Protocol.decode_command(PackedByteArray(bad)).is_empty(), "bad command refused")
 	var s := Protocol.snapshot(sim, 9)
 	check(Protocol.decode_snapshot(s.slice(0, s.size() - 1)).is_empty(), "truncated snapshot refused")
 	var long := s.duplicate()
 	long.append(0)
 	check(Protocol.decode_snapshot(long).is_empty(), "too long snapshot refused")
-	for at: Array in [[5, 9], [6, 99], [15, 7], [19, 5], [20, 61], [21, 25], [22, 9], [25, 121], [26, 4], [27, 6], [29, 99], [38, 4]]:
+	for at: Array in [[5, 9], [6, 99], [15, 7], [19, 5], [20, 61], [21, 25], [22, 9], [25, 121], [27, 6], [29, 4], [30, 6], [32, 99], [41, 4]]:
 		var b := s.duplicate()
 		b[at[0]] = at[1]
 		check(Protocol.decode_snapshot(b).is_empty(), "snapshot byte %d = %d refused" % at)
@@ -124,11 +124,12 @@ func _garbage(sim: Sim) -> void:
 	check(Protocol.decode_builds(builds.slice(0, builds.size() - 1)).is_empty(), "truncated builds refused")
 	for bad: Array in [[9, 1], [9, 1, 14, 0, 0, 0, 0, 0, 0], [9, 1, 0, 0, 0, 0, 0, 4, 0], [9, 1, 1, 0, 0, 0, 0, 0, 0], [9, 201]]:
 		check(Protocol.decode_events(PackedByteArray(bad)).is_empty(), "bad event refused")
+	var map := Protocol.map(sim)
 	# Random damage must never raise an error or produce values outside the room.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1
 	for k in 3000:
-		var source: PackedByteArray = [s, builds, Protocol.events([[1, Vector2.ZERO, 1, 1]] as Array[Array])][k % 3]
+		var source: PackedByteArray = [s, builds, map, Protocol.events([[1, Vector2.ZERO, 1, 1]] as Array[Array])][k % 4]
 		var b := source.duplicate()
 		for j in rng.randi_range(1, 4):
 			b[rng.randi() % b.size()] = rng.randi() % 256
@@ -136,6 +137,7 @@ func _garbage(sim: Sim) -> void:
 			b.resize(rng.randi() % b.size() + 1)
 		var d := Protocol.decode_snapshot(b)
 		Protocol.decode_builds(b)
+		Protocol.decode_map(b)
 		Protocol.decode_events(b)
 		Protocol.decode_input(b)
 		Protocol.decode_command(b)

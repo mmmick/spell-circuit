@@ -5,6 +5,7 @@ const Data := preload("res://data.gd")
 const Kit := preload("res://view/ui_kit.gd")
 const Slot := preload("res://view/skill_slot.gd")
 const PixelView := preload("res://view/pixel_view.gd")
+const Minimap := preload("res://view/minimap.gd")
 
 const POPUPS := 7
 const BAR := Vector2(284, 22)
@@ -36,6 +37,7 @@ var _ally_bars := {}
 var _arrows: Array[Array] = []
 var _clock := 0.0
 var _me := Vector2.INF
+var _minimap := Minimap.new()
 
 
 func _ready() -> void:
@@ -82,6 +84,10 @@ func _ready() -> void:
 	top.add_child(_boss)
 	add_child(top)
 
+	add_child(_minimap)
+	_minimap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_minimap.offset_top = 56
+	_minimap.offset_right = -10
 	_allies.position = Vector2(14, 12)
 	add_child(_allies)
 
@@ -125,7 +131,24 @@ func popup(key: int, at: Vector2) -> void:
 			return
 
 
-func refresh(delta: float, snap: Dictionary, builds: Dictionary, own: int, world: PixelView, positions: Dictionary) -> void:
+func _hint(snap: Dictionary, map: Dictionary) -> String:
+	if not map.cleared:
+		return "%d foes left" % snap.foes_left if snap.foes_left != 1 else "1 foe left"
+	if snap.exit >= 0:
+		return "Leaving in %d s" % ceili(snap.exit_left)
+	match int(map.thing):
+		Data.Thing.CHEST:
+			if not map.used:
+				return "Touch the chest: 2 upgrades for everyone"
+		Data.Thing.FONT:
+			if not map.used:
+				return "Touch the font: full health for everyone, once"
+		Data.Thing.STAIRS:
+			return "Take the stairs down"
+	return "Go through a door"
+
+
+func refresh(delta: float, snap: Dictionary, map: Dictionary, builds: Dictionary, own: int, world: PixelView, positions: Dictionary) -> void:
 	_clock += delta
 	_popup_gap -= delta
 	for i in POPUPS:
@@ -142,12 +165,19 @@ func refresh(delta: float, snap: Dictionary, builds: Dictionary, own: int, world
 	for l: Label in [_banner, _banner_sub]:
 		l.visible = _banner_left > 0.0
 		l.modulate.a = clampf(_banner_left * 2.0, 0.0, 1.0)
-	_wave.text = "Wave %d of %d" % [snap.wave, Data.LAST_WAVE]
-	_left.text = "%d foes left" % snap.foes_left if snap.foes_left != 1 else "1 foe left"
+	_minimap.show_map(map)
+	if map.get("mode", 0) == Data.Mode.DUNGEON:
+		_wave.text = "Floor %d: %s" % [map.floor + 1, Data.FLOORS[map.floor].name]
+		_left.text = _hint(snap, map)
+	else:
+		_wave.text = "Wave %d of %d" % [snap.wave, Data.LAST_WAVE]
+		_left.text = "%d foes left" % snap.foes_left if snap.foes_left != 1 else "1 foe left"
 	_boss_hp = snap.boss_hp
 	_boss.visible = _boss_hp >= 0.0
 	if _boss.visible:
-		_boss.text = Data.FOES[Data.BOSS_WAVES.get(snap.wave, Data.Foe.WARDEN)].name
+		for f: Dictionary in snap.foes:
+			if Data.BOSSES.has(f.kind):
+				_boss.text = Data.FOES[f.kind].name
 		_boss_ghost = maxf(_boss_hp, move_toward(_boss_ghost, _boss_hp, delta * 0.25))
 	else:
 		_boss_ghost = 1.0

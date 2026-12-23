@@ -200,4 +200,113 @@ def bell_king(k):
         k.gem((0, 0, 1.8), 0.1, 0.25, "steel")
 
 
-MODELS = {f.__name__: f for f in (rusher, shooter, shield, bomber, splitter, warden, bell_king)}
+def lancer(k):
+    """Lean armoured charger, bent low behind a lance longer than itself."""
+    for s in SIDES:
+        k.tube([(0.13 * s, 0.14, 0.74), (0.2 * s, -0.2 * s, 0.46), (0.2 * s, 0.1 - 0.12 * s, 0.2), (0.2 * s, -0.08 - 0.22 * s, 0.05)],
+               [0.13, 0.12, 0.07, 0.07], ["ink+", "steel-", "steel-"], n=5)
+        with k.at(T(0.32 * s, -0.02, 1.16) @ R(x=20, y=26 * s)):
+            k.loft([(-0.14, 0.22, 0.26), (0.04, 0.2, 0.23), (0.2, 0.05)], ["steel", "steel+"], n=6)
+    k.loft([(0.6, 0.2, 0.18, 0, 0.18), (0.82, 0.15, 0.14, 0, 0.13), (1.1, 0.32, 0.27, 0, -0.02), (1.26, 0.15, 0.15, 0, -0.1)], ["ink+", "steel", "steel"], n=8)
+    # Beaked helm with a tall crest swept back.
+    with k.at(T(0, -0.2, 1.36) @ R(x=68)):
+        k.loft([(-0.2, 0.1), (-0.08, 0.22), (0.12, 0.2), (0.46, 0)], ["steel-", "steel", "steel+"], n=6)
+    eyes(k, 0.16, -0.34, 1.39, 0.12)
+    with k.at(R(z=90)):
+        k.plate([(-0.3, 1.46), (-0.16, 1.7), (0.2, 1.66), (0.62, 1.42), (0.3, 1.46), (0.0, 1.42)], 0.1, "RED")
+    # Two torn coat tails.
+    for s in SIDES:
+        with k.at(T(0.13 * s, 0.24, 0.92) @ R(x=-52, z=14 * s)):
+            k.plate([(-0.12, 0), (-0.13, -0.6), (0, -0.44), (0.1, -0.72), (0.12, 0)], 0.05, "husk+")
+    # Lance couched under the right arm.
+    k.tube([(-0.34, 0.0, 1.1), (-0.5, 0.2, 0.94), (-0.42, -0.1, 0.88)], [0.09, 0.08, 0.09], "ink+", n=5)
+    k.tube([(-0.4, 0.62, 0.98), (-0.4, -0.2, 0.9)], [0.05, 0.06], "leather+", n=5)
+    with k.at(T(-0.4, -0.2, 0.9) @ R(x=95)):
+        k.loft([(-0.04, 0.08), (0.1, 0.24), (0.14, 0.1)], ["steel", "steel+"], n=8)
+        k.loft([(0.1, 0.11), (0.95, 0.07)], "bone+", n=6)
+        k.loft([(0.42, 0.125), (0.56, 0.115)], "RED", n=6)
+        k.loft([(0.92, 0.12), (1.36, 0)], "RED", n=5)
+    k.tube([(0.34, -0.02, 1.1), (0.5, 0.2, 0.98), (0.44, 0.4, 0.8)], [0.09, 0.075, 0.08], "ink+", n=5)
+
+
+def hexer(k):
+    """Hunched robe under a floating ring with three prongs."""
+    k.loft([(0.0, 0.46, 0.44, 0, 0.06), (0.35, 0.37, 0.37, 0, 0.08), (0.75, 0.32, 0.34, 0, 0.08), (0.98, 0.24, 0.26, 0, 0.0), (1.08, 0.08, 0.08, 0, -0.06)],
+           ["plum-", "husk", "husk+", "husk+"], n=9, jag=0.13)
+    # Hood hanging forward over a bone mask.
+    with k.at(T(0, -0.24, 0.96) @ R(x=38)):
+        k.loft([(-0.24, 0.22, 0.2), (0.02, 0.3, 0.28), (0.22, 0.2, 0.2, 0, 0.04), (0.44, 0, 0, 0, 0.2)], ["plum-", "plum", "plum"], n=7)
+    with k.at(T(0, -0.5, 0.9) @ R(x=-28)):
+        k.loft([(-0.3, 0.05, 0.05), (-0.05, 0.18, 0.09), (0.14, 0.15, 0.08)], "bone+", n=6)
+        eyes(k, 0.09, -0.09, 0.02, 0.1)
+    # Long hands raised to the ring.
+    for s in SIDES:
+        k.tube([(0.24 * s, 0, 0.86), (0.52 * s, -0.1, 0.7), (0.54 * s, -0.36, 0.92)], [0.13, 0.12, 0.05], ["husk+", "plum"], n=5)
+        for x in (-0.07, 0.07):
+            k.gem((0.54 * s + x, -0.4, 0.98), 0.045, 0.2, "bone+", n=3, low=0.05)
+    with k.at(T(0, 0.22, 1.4) @ R(x=14)):
+        with k.at(R(x=90)):
+            k.hoop(0.3, 0.42, 0.09, "bone", n=12)
+        for a in (0, 120, 240):
+            with k.at(R(z=a + 180) @ T(0, -0.4, 0) @ R(x=58)):
+                k.gem((0, 0, 0), 0.13, 0.42, "RED", low=0.12)
+        k.gem((0, 0, 0.02), 0.1, 0.14, "RED", n=6)
+
+
+def furnace(k):
+    """The Furnace: a squat iron kiln on four legs, fire behind its teeth, chimneys on its back."""
+    for s in SIDES:
+        for y in SIDES:
+            k.tube([(0.7 * s, 0.6 * y, 0.85), (1.05 * s, 0.86 * y, 0.62), (1.02 * s, 0.9 * y, 0.16)], [0.3, 0.24, 0.2], ["ink+", "steel-"], n=6)
+            k.box((1.02 * s, 0.93 * y, 0.1), (0.52, 0.56, 0.2), "steel-", 0.75)
+
+    def shell(seg, i):
+        return ("ink+", "bronze+", "steel-", "steel-", "bronze+", "ink++", "ink++")[seg]
+
+    k.loft([(0.42, 0.85), (0.62, 1.12), (0.8, 1.16), (1.25, 1.14), (1.6, 1.02), (1.76, 0.98), (2.02, 0.74), (2.16, 0.4)], shell, n=14)
+    # Glowing seams on the flanks and the back.
+    for a in (72, 108, 144, 216, 252, 288):
+        with k.at(R(z=a) @ T(0, -1.1, 1.18) @ R(x=-10)):
+            k.box((0, 0, 0), (0.12, 0.16, 0.56), "RED")
+    # Mouth, tipped up to the camera.
+    with k.at(T(0, -1.0, 0.68) @ R(x=-16)):
+        arch = [(-0.6, 0), (0.6, 0), (0.6, 0.5), (0.42, 0.82), (0, 1.0), (-0.42, 0.82), (-0.6, 0.5)]
+        k.plate(arch, 0.44, "RED")
+        k.plate([(-0.42, 0.05), (0.42, 0.05), (0.3, 0.34), (0.12, 0.24), (0, 0.5), (-0.14, 0.26), (-0.3, 0.38)], 0.5, "AMBER+")
+        for i in range(1, 7):
+            (x0, z0), (x1, z1) = arch[i], arch[(i + 1) % 7]
+            k.tube([(x0, -0.2, z0), (x1, -0.2, z1)], [0.13, 0.13], "bronze++", n=4)
+        k.box((0, -0.24, -0.04), (1.6, 0.42, 0.2), "steel")
+        for x in (-0.36, 0, 0.36):
+            k.gem((x, -0.32, 0.05), 0.12, 0.3, "steel+", low=0.05)
+        for x in (-0.2, 0.2):
+            k.gem((x, -0.3, 0.86), 0.11, 0.06, "steel+", low=0.34)
+    # Brow and eyes.
+    for s in SIDES:
+        with k.at(T(0.36 * s, -0.8, 1.96) @ R(x=-32, y=-16 * s)):
+            k.box((0, 0, 0), (0.36, 0.16, 0.16), "RED")
+            k.box((0, 0.0, 0.14), (0.52, 0.32, 0.13), "steel")
+    # Chimneys, burning inside.
+    for x, y, r, top, lean in ((0, 0.42, 0.3, 3.2, 0), (0.56, 0.22, 0.22, 2.75, 14), (-0.56, 0.22, 0.22, 2.6, -14)):
+        with k.at(T(x, y, 1.7) @ R(x=-8, y=lean)):
+            h = top - 1.7
+            k.loft([(0, r * 1.15), (h - 0.2, r * 0.85)], "ink+", n=8)
+            k.loft([(h * 0.45, r * 1.12), (h * 0.45 + 0.1, r * 1.12)], "bronze+", n=8)
+            k.loft([(h - 0.22, r * 1.25), (h, r * 1.25)], "steel-", n=8)
+            k.loft([(h - 0.05, r * 0.9), (h + 0.03, r * 0.9)], "RED", n=8)
+    # Arms: a coal shovel and an iron fist.
+    for s in SIDES:
+        k.ball((1.1 * s, -0.1, 1.62), 0.33, "steel-", n=8)
+        k.tube([(1.14 * s, -0.1, 1.55), (1.46 * s, -0.36, 1.2), (1.4 * s, -0.86, 0.98)], [0.2, 0.17, 0.19], ["ink+", "bronze+"], n=6)
+    k.ball((1.38, -1.0, 0.95), 0.31, "steel-", n=7)
+    for x in (-0.16, 0, 0.16):
+        k.gem((1.38 + x * 1.1, -1.18, 1.1), 0.1, 0.17, "RED")
+    k.ball((-1.38, -0.95, 0.96), 0.24, "steel-", n=7)
+    with k.at(T(-1.38, -0.95, 0.96) @ R(x=62)):
+        k.tube([(0, 0, -0.7), (0, 0, 0.5)], [0.07, 0.07], "leather+", n=5)
+        k.plate([(-0.28, 0.42), (0.28, 0.42), (0.32, 0.9), (0, 1.12), (-0.32, 0.9)], 0.1, "steel", "steel+")
+        k.gem((0, 0.1, 0.72), 0.2, 0.22, "RED", n=5)
+
+
+MODELS = {f.__name__: f for f in (rusher, shooter, shield, bomber, splitter, warden, bell_king,
+                                lancer, hexer, furnace)}

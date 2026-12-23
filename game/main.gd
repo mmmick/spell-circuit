@@ -3,6 +3,8 @@ extends Control
 
 const Data := preload("res://data.gd")
 const Session := preload("res://session.gd")
+const Sim := preload("res://sim.gd")
+const Dungeon := preload("res://sim/dungeon.gd")
 const PixelView := preload("res://view/pixel_view.gd")
 const Room := preload("res://view/room.gd")
 const Figures := preload("res://view/figures.gd")
@@ -54,6 +56,11 @@ var _seq := -1
 var _since_snap := 0.0
 var _stat_time := 0.0
 var _offer := -1
+var _map := {}
+var _room := -1  # serial of the room on screen
+var _floor := -1
+var _told_pools := false
+var _fade := ColorRect.new()
 var _offer_at := 0.0  # when the cards on screen appeared
 
 
@@ -64,6 +71,10 @@ func _ready() -> void:
 	add_child(world)
 	for n: Node3D in [room, figures, foes, spells]:
 		world.view.add_child(n)
+	_fade.color = Color(0.012, 0.01, 0.022, 0.0)
+	_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_fade)
 	add_child(controls)
 	add_child(sounds)
 	for c: Control in [hud, picks, ending, lobby]:
@@ -90,6 +101,7 @@ func _ready() -> void:
 	while not session.start(cls):
 		await get_tree().process_frame
 	started = true
+	session.set_mode(Data.Mode.DUNGEON)
 	if session.js and session.js.shimmer:
 		checking = true
 		shimmer = await world.shimmer_check()
@@ -112,6 +124,7 @@ func _connect_ui() -> void:
 	lobby.copy_link.connect(func() -> void:
 		if session.js:
 			session.js.copyLink())
+	lobby.mode_chosen.connect(_choose_mode)
 	picks.picked.connect(_pick)
 	picks.rerolled.connect(_reroll)
 	picks.hovered.connect(func() -> void: sounds.sound("hover"))
@@ -129,6 +142,12 @@ func _choose(i: int) -> void:
 	cls = i
 	sounds.sound("hover")
 	session.choose_class(i)
+
+
+func _choose_mode(mode: int) -> void:
+	if session.is_host:
+		sounds.sound("hover")
+		session.set_mode(mode)
 
 
 func _toggle_ready() -> void:
@@ -171,6 +190,8 @@ func _menu_key(key: Key) -> void:
 			_choose(number)
 		elif key == KEY_ENTER:
 			_toggle_ready()
+		elif key == KEY_M:
+			_choose_mode(1 - int(_map.get("mode", 0)))
 	elif phase == Data.Phase.PICK:
 		if number >= 0 and number < 3:
 			_pick(number)
@@ -210,10 +231,12 @@ func _process(delta: float) -> void:
 	var t := Time.get_ticks_usec()
 	_since_snap += delta
 	var snap: Dictionary = session.snap
-	if snap.is_empty():
+	# A new map can arrive just before the first snapshot of its room.
+	var fits: bool = not snap.is_empty() and snap.room == session.map.get("serial", -1)
+	if snap.is_empty() or (_seq < 0 and not fits):
 		_show_nothing()
 	else:
-		if snap.seq != _seq:
+		if snap.seq != _seq and fits:
 			_accept(snap)
 		_events(session.take_events())
 		_animate(delta, snap, move, aim, buttons)
@@ -230,6 +253,9 @@ func _show_nothing() -> void:
 		c.visible = false
 	phase = -1
 	_seq = -1
+	_room = -1
+	_floor = -1
+	_map = {}
 	session.take_events()
 	figures.accept({}, interval)
 	foes.accept([], interval, false)
@@ -245,6 +271,8 @@ func _accept(snap: Dictionary) -> void:
 	_since_snap = 0.0
 	if snap.phase != phase:
 		_enter(snap.phase)
+	if not is_same(session.map, _map):
+		_take_map(session.map, snap)
 	var own: int = session.my_slot
 	for slot in figures.accept(_lined_up(snap.players) if phase == Data.Phase.LOBBY else snap.players, interval):
 		sounds.sound("dash")
@@ -258,6 +286,62 @@ func _accept(snap: Dictionary) -> void:
 		else:
 			predict.active = false
 	foes.accept(snap.foes, interval, phase == Data.Phase.FIGHT or phase == Data.Phase.PICK)
+
+
+## The map is repeated now and then, so most calls change nothing.
+func _take_map(map: Dictionary, snap: Dictionary) -> void:
+	_map = map
+	if map.serial == _room:
+		room.update(map)
+		return
+	_room = map.serial
+	predict.layout = session.layout
+	predict.active = false
+	room.build(map)
+	figures.accept({}, interval)  # they stand elsewhere now, which is no dash
+	foes.forget()
+	spells.clear()
+	if map.here < 0:
+		_floor = -1
+		return
+	_fade.color.a = 1.0
+	if snap.players.has(session.my_slot):
+		focus = snap.players[session.my_slot].pos
+	if map.floor != _floor:
+		_floor = map.floor
+		hud.banner(Data.FLOORS[_floor].name, "Floor %d of %d" % [_floor + 1, Data.FLOORS.size()])
+		sounds.sound("wave")
+	elif not map.cleared:
+		sounds.sound("wave")
+		if map.rooms[map.here].kind == Data.Room.ELITE:
+			hud.banner("Champion", "Beat it for two upgrades", Color(1.0, 0.85, 0.8))
+		elif not _told_pools and not snap.zones.is_empty():
+			_told_pools = true
+			hud.banner("", "Pools change every spell that crosses them")
+	else:
+		sounds.sound("dash")
+
+
+## Doors, chest, font and stairs that can be used now.
+func _draw_exits(snap: Dictionary) -> void:
+	if _map.get("here", -1) < 0 or not _map.cleared:
+		return
+	var spots := {}
+	for d in 4:
+		if _map.rooms[_map.here].links & (1 << d):
+			spots[d] = Dungeon.door_spot(_map.half, d)
+	if _map.thing == Data.Thing.STAIRS:
+		spots[4] = Vector2.ZERO
+	var pulse := 0.45 + 0.2 * sin(clock * 3.0)
+	for e: int in spots:
+		var at := Vector3(spots[e].x, 0.03, spots[e].y)
+		var r := 1.4
+		if snap.exit == e:
+			spells.marks.add(at, Vector3.ONE * r, 0.0, 2.0, 1.0 - snap.exit_left / Sim.EXIT_TIME, r, 8.0)
+		else:
+			spells.marks.add(at, Vector3.ONE * r, 0.0, 1.0, pulse, r, 7.0)
+	if _map.thing in [Data.Thing.CHEST, Data.Thing.FONT] and not _map.used:
+		spells.marks.add(Vector3(0, 0.03, 0), Vector3.ONE * 1.3, 0.0, 1.0, pulse, 1.3, 8.0)
 
 
 ## In the lobby the casters stand in a row facing the viewer, wherever the last run left them.
@@ -318,23 +402,26 @@ func _animate(delta: float, snap: Dictionary, move: Vector2, aim: Vector2, butto
 		rings.add(spot, Vector3.ONE * 0.62, 0.0, 1.0, 0.95 if slot == own else 0.6, 0.62, color)
 		if p.downed:
 			spells.dangers.add(spot + Vector3(0, 0.05, 0), Vector3.ONE * 1.3, 0.0, 2.0, p.revive, 1.3, 8.0)
+	if phase == Data.Phase.FIGHT:
+		_draw_exits(snap)
+	_fade.color.a = move_toward(_fade.color.a, 0.0, delta * 3.0)
 	spells.animate(delta, snap, session.snap_age)
 	match phase:
 		Data.Phase.LOBBY:
-			lobby.refresh(snap.players, own, session.js != null, cls, ceili(snap.timer))
+			lobby.refresh(snap.players, own, session.js != null, cls, ceili(snap.timer), _map.get("mode", 0), session.is_host)
 		Data.Phase.PICK:
 			var serial: int = session.builds.get(own, {}).get("serial", -1)
 			if serial != _offer:
 				_offer = serial
 				_offer_at = clock
-			picks.refresh(snap, session.builds, own)
+			picks.refresh(snap, _map, session.builds, own)
 			picks.arm(_armed())
 		Data.Phase.FIGHT:
-			hud.refresh(delta, snap, session.builds, own, world, positions)
+			hud.refresh(delta, snap, _map, session.builds, own, world, positions)
 		_:
-			ending.refresh(snap, session.builds, own, session.is_host, run_time)
-	var boss: bool = phase == Data.Phase.FIGHT and Data.BOSS_WAVES.has(snap.wave)
-	sounds.play_music("music_boss" if boss else ("music_fight" if phase == Data.Phase.FIGHT else "music_calm"))
+			ending.refresh(snap, _map, session.builds, own, session.is_host, run_time)
+	var danger: bool = phase == Data.Phase.FIGHT and (_map.get("here", -1) < 0 or not _map.cleared)
+	sounds.play_music("music_boss" if danger and snap.boss_hp >= 0.0 else ("music_fight" if danger else "music_calm"))
 
 
 func _events(events: Array) -> void:
@@ -358,9 +445,9 @@ func _events(events: Array) -> void:
 				sounds.sound("explode")
 				_shake(at, minf(radius * 0.8, 2.5))
 			Data.Ev.FOE_DIE:
-				spells.burst(at, Spells.ENEMY, Spells.Burst.PUFF, 0.8 if e.a < Data.Foe.WARDEN else 3.0)
+				spells.burst(at, Spells.ENEMY, Spells.Burst.PUFF, 3.0 if Data.BOSSES.has(e.a) else 0.8)
 				sounds.sound("foe_die")
-				if e.a >= Data.Foe.WARDEN:
+				if Data.BOSSES.has(e.a):
 					_shake(at, 6.0)
 			Data.Ev.FOE_BLOCK:
 				sounds.sound("foe_block")
@@ -415,10 +502,11 @@ func _camera(delta: float, snap: Dictionary) -> void:
 			target = figures.at(slot)
 		# Keep the empty space outside the hall off the screen where possible.
 		var half := world.half_extent()
-		var reach := Vector2(maxf(0.0, 13.9 - half.x), half.y / 0.819)
+		var hall: Vector2 = _map.get("half", Vector2(12, 8))
+		var reach := Vector2(maxf(0.0, hall.x + 1.9 - half.x), half.y / 0.819)
 		target.x = clampf(target.x, -reach.x, reach.x)
 		# Further down than needed, so the skill bar does not cover a player at the lower wall.
-		target.y = clampf(target.y if target.y < 0.0 else maxf(target.y - 4.0, 0.0), minf(reach.y - 11.6, 0.0), maxf(12.0 - reach.y, 0.0))
+		target.y = clampf(target.y if target.y < 0.0 else maxf(target.y - 4.0, 0.0), minf(reach.y - hall.y - 3.6, 0.0), maxf(hall.y + 4.0 - reach.y, 0.0))
 	focus = focus.lerp(target, 1.0 - exp(-9.0 * delta))
 	shake = maxf(0.0, shake - delta * 14.0)
 	var s: float = shake * settings.values.shake
@@ -442,6 +530,8 @@ func _report(delta: float) -> void:
 	s["x"] = session.snap.get("players", {}).get(own, {}).get("pos", Vector2.ZERO).x
 	s["phase"] = phase
 	s["wave"] = session.snap.get("wave", 0)
+	s["cleared"] = _map.get("cleared", true)
+	s["doors"] = _map.rooms[_map.here].links if _map.get("here", -1) >= 0 else 0
 	s["picks"] = session.builds.get(own, {}).get("picks", 0)
 	s["viewMs"] = view_ms
 	session.js.report(JSON.stringify(s))

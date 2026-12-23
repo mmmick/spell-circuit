@@ -112,7 +112,7 @@ func _enemies() -> void:
 	split.hurt_foe(split.spawn_foe(Data.Foe.SPLITTER, Vector2(5, 0)), 1e9, 1, 0)
 	steps(split, 1)
 	check(split.foes.size() == 3, "splitter splits")
-	for kind: int in [Data.Foe.WARDEN, Data.Foe.BELL_KING]:
+	for kind: int in Data.BOSSES:
 		var sim := arena()
 		var boss := sim.spawn_foe(kind, Vector2(0, -5))
 		boss.hp = boss.max_hp

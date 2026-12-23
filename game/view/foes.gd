@@ -30,6 +30,7 @@ class State:
 	var lane_left := 0.0
 	var age := 0.0
 	var seed_ := 0.0
+	var scale := 1.0
 	var stamp := 0
 
 
@@ -52,7 +53,7 @@ func _ready() -> void:
 			mesh = _fallback(kind)
 			mat = Assets.plain(Color(0.42, 0.13, 0.17).lerp(Color(0.3, 0.28, 0.34), (kind % 3) * 0.35), FOE)
 		var b := Batch.new()
-		b.setup(mesh, CAP if kind < Data.Foe.WARDEN else 4, mat, 10, false)
+		b.setup(mesh, 4 if Data.BOSSES.has(kind) else CAP, mat, 10, false)
 		add_child(b)
 		_batches.append(b)
 		var o := MultiMeshInstance3D.new()
@@ -81,6 +82,7 @@ func accept(foes: Array, interval: float, burial: bool) -> void:
 			s.hp = f.hp
 			s.yaw = PI / 2 - f.angle
 			s.seed_ = fposmod(f.id * 0.618, 1.0)
+			s.scale = Data.ELITE_SIZE if f.get("elite", false) else 1.0
 			states[f.id] = s
 		s.track.aim_for(f.pos, interval)
 		s.goal_yaw = PI / 2 - f.angle  # models face +Z
@@ -97,8 +99,14 @@ func accept(foes: Array, interval: float, burial: bool) -> void:
 		var s: State = states[id]
 		if s.stamp != _stamp:
 			if burial and _dead.size() < CAP:
-				_dead.append([s.kind, s.track.now, s.yaw, 0.0])
+				_dead.append([s.kind, s.track.now, s.yaw, 0.0, s.scale])
 			states.erase(id)
+
+
+## Another room: nothing of the old one stays.
+func forget() -> void:
+	states.clear()
+	_dead.clear()
 
 
 ## marks_below: shadows. marks_danger: attack telegraphs.
@@ -116,8 +124,8 @@ func animate(delta: float, k: float, marks_below: Batch, marks_danger: Batch) ->
 		s.yaw = lerp_angle(s.yaw, s.goal_yaw, turn)
 		s.shown_windup = lerpf(s.shown_windup, s.windup, 1.0 - exp(-20.0 * delta))
 		var info: Dictionary = Data.FOES[s.kind]
-		var boss := s.kind >= Data.Foe.WARDEN
-		var radius: float = info.radius
+		var boss := Data.BOSSES.has(s.kind)
+		var radius: float = info.radius * s.scale
 		var pace := clampf(s.track.speed / 2.0, 0.0, 1.0) * (1.0 - s.shown_windup)
 		var beat := sin(_clock * (5.0 if boss else 9.0) + s.seed_ * TAU)
 		var hop := absf(beat) * pace * (0.1 if boss else 0.2)
@@ -125,11 +133,11 @@ func animate(delta: float, k: float, marks_below: Batch, marks_danger: Batch) ->
 		var rise := clampf(s.age / RISE, 0.0, 1.0)
 		var shake := 0.05 * s.shown_windup * sin(_clock * 55.0)
 		var basis_ := Basis(Vector3.UP, s.yaw) * Basis(Vector3.RIGHT, 0.14 * pace - 0.3 * s.shown_windup - 0.2 * s.flash) \
-			* Basis(Vector3.BACK, beat * 0.08 * pace) * Basis.from_scale(Vector3(1.0 - squash * 0.5, (1.0 + squash) * rise, 1.0 - squash * 0.5))
+			* Basis(Vector3.BACK, beat * 0.08 * pace) * Basis.from_scale(Vector3(1.0 - squash * 0.5, (1.0 + squash) * rise, 1.0 - squash * 0.5) * s.scale)
 		var at := Vector3(s.track.now.x + shake, hop, s.track.now.y)
 		_batches[s.kind].add_transform(Transform3D(basis_, at), s.flash, s.shown_windup, s.seed_, 1.0 - rise)
 		marks_below.add(Vector3(at.x, 0.016, at.z), Vector3.ONE * radius * 1.15, 0.0, 0.0, 0.0, radius * 1.15, 0.0)
-		if boss:  # the body is wider than what can be hit
+		if boss or s.scale > 1.0:  # bosses are wider than what can be hit, champions should stand out
 			marks_danger.add(Vector3(at.x, 0.045, at.z), Vector3.ONE * radius, 0.0, 1.0, 0.45, radius, 6.0)
 		if s.shown_windup > 0.03:
 			_draw_tell(s, marks_danger)
@@ -147,7 +155,7 @@ func animate(delta: float, k: float, marks_below: Batch, marks_danger: Batch) ->
 			continue
 		var a: float = d[3]
 		var where: Vector2 = d[1]
-		var tip := Basis(Vector3.UP, d[2]) * Basis(Vector3.RIGHT, -minf(a * 2.6, 1.5)) * Basis.from_scale(Vector3(1.0 + a * 0.3, 1.0 - a * 0.4, 1.0 + a * 0.3))
+		var tip := Basis(Vector3.UP, d[2]) * Basis(Vector3.RIGHT, -minf(a * 2.6, 1.5)) * Basis.from_scale(Vector3(1.0 + a * 0.3, 1.0 - a * 0.4, 1.0 + a * 0.3) * d[4])
 		_batches[d[0]].add_transform(Transform3D(tip, Vector3(where.x, 0.1, where.y)), 1.0 - a * 2.0 if a < 0.5 else 0.0, 0.0, 0.0, maxf(a, 0.01))
 	for b in _batches:
 		b.flush()
@@ -177,7 +185,7 @@ func _draw_tell(s: State, marks: Batch) -> void:
 
 func boss() -> State:
 	for id: int in states:
-		if states[id].kind >= Data.Foe.WARDEN:
+		if Data.BOSSES.has(states[id].kind):
 			return states[id]
 	return null
 

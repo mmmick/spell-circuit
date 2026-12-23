@@ -2,10 +2,10 @@
 import { joinRoom } from 'trystero';
 
 // Packet types, as in game/protocol.gd.
-const INPUT = 4, SNAP = 5, AWAY = 8, EVENTS = 9, BUILDS = 10;
+const INPUT = 4, SNAP = 5, AWAY = 8, EVENTS = 9, BUILDS = 10, MAP = 12;
 const MAX_QUEUE = 512;
 const MAX_HIDDEN_EVENTS = 20; // a hidden tab shows nothing, so old effects are worthless
-const MAX_PACKET = 4736; // the largest valid snapshot is 4694 bytes
+const MAX_PACKET = 4736; // the largest valid snapshot is 4697 bytes
 // Storage throws when the browser blocks site data; the game must still start then.
 const store = {
   get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
@@ -35,8 +35,8 @@ function push(type, peer, data) {
   if (type === 'data') {
     if (data[0] === INPUT && document.hidden) return;
     const same = (e) => e.type === 'data' && e.peer === peer && e.data[0] === data[0];
-    // Only the newest snapshot and builds matter; a slow or hidden tab must not build a backlog.
-    if (data[0] === SNAP || data[0] === BUILDS
+    // Only the newest snapshot, builds and map matter; a slow or hidden tab must not build a backlog.
+    if (data[0] === SNAP || data[0] === BUILDS || data[0] === MAP
         || (data[0] === EVENTS && document.hidden && queue.filter(same).length >= MAX_HIDDEN_EVENTS)) {
       const old = queue.findIndex(same);
       if (old >= 0) queue.splice(old, 1);

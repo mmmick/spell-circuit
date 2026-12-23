@@ -6,8 +6,12 @@ enum Shape { BOLT, ORB, ZONE, WALL, PRISM, BEAM, METEOR, WISP }
 enum Rune { SPLIT, BOUNCE, CHAIN, EXPLODE, LINGER, ECHO }
 enum Card { SKILL, LEVEL, RUNE, PASSIVE }
 enum Phase { LOBBY, PICK, FIGHT, WON, LOST }
-enum Foe { RUSHER, SHOOTER, SHIELD, BOMBER, SPLITTER, WARDEN, BELL_KING }
+enum Foe { RUSHER, SHOOTER, SHIELD, BOMBER, SPLITTER, WARDEN, BELL_KING, LANCER, HEXER, FURNACE }
 enum Ev { CAST, BLEND, EXPLODE, FOE_DIE, FOE_BLOCK, HURT, DOWN, REVIVE, WAVE, CLEAR, BOSS, PICKED, WON, LOST }
+
+enum Mode { ARENA, DUNGEON }
+enum Room { START, FIGHT, ELITE, TREASURE, SHRINE, BOSS }
+enum Thing { NONE, CHEST, FONT, STAIRS }  # what stands in the middle of a room
 
 ## Names for the array positions that rules refer to.
 enum Cls { SORCERESS, WARLOCK, DRUID, ARCHER, ALCHEMIST, CHRONOMANCER }
@@ -82,7 +86,7 @@ const PASSIVES := [
 	{"id": "ward", "name": "Ward", "max": 3, "value": 0.08, "desc": "Take 8% less damage."},
 	{"id": "medic", "name": "Field Medic", "max": 2, "value": 0.4, "desc": "Revive allies 40% faster."},
 	{"id": "wide", "name": "Wide Magic", "max": 4, "value": 0.12, "desc": "+12% size of areas and bolts."},
-	{"id": "lucky", "name": "Lucky Draw", "max": 2, "value": 1, "desc": "One extra reroll after every wave."},
+	{"id": "lucky", "name": "Lucky Draw", "max": 2, "value": 1, "desc": "One extra reroll whenever you choose upgrades."},
 ]
 
 ## reach: distance at which the attack lands (blast radius for bomber and boss slams). windup: warning time in seconds.
@@ -94,7 +98,33 @@ const FOES := [
 	{"id": "splitter", "name": "Splitter", "hp": 62, "speed": 1.8, "dmg": 10, "radius": 0.6, "reach": 1.4, "windup": 0.6},
 	{"id": "warden", "name": "The Warden", "hp": 6000, "speed": 1.3, "dmg": 18, "radius": 1.2, "reach": 3.0, "windup": 0.95},
 	{"id": "bell_king", "name": "The Bell King", "hp": 36000, "speed": 1.0, "dmg": 22, "radius": 1.5, "reach": 3.6, "windup": 1.1},
+	{"id": "lancer", "name": "Lancer", "hp": 48, "speed": 2.0, "dmg": 14, "radius": 0.5, "reach": 6.5, "windup": 0.75},
+	{"id": "hexer", "name": "Hexer", "hp": 40, "speed": 1.5, "dmg": 9, "radius": 0.45, "reach": 9.0, "windup": 0.8},
+	{"id": "furnace", "name": "The Furnace", "hp": 14000, "speed": 1.2, "dmg": 18, "radius": 1.35, "reach": 3.3, "windup": 1.0},
 ]
+const BOSSES: Array[int] = [Foe.WARDEN, Foe.BELL_KING, Foe.FURNACE]
+
+## Dungeon. mix: weight of each foe. threat: strength of the foes at the floor's first room, on the scale of arena waves.
+const FLOORS := [
+	{"name": "The Crypt", "rooms": 11, "boss": Foe.WARDEN, "boss_hp": 5000.0, "threat": 1.0,
+		"mix": {Foe.RUSHER: 5.0, Foe.SHOOTER: 2.5, Foe.SHIELD: 1.5}},
+	{"name": "The Foundry", "rooms": 11, "boss": Foe.FURNACE, "boss_hp": 19000.0, "threat": 5.3,
+		"mix": {Foe.RUSHER: 4.0, Foe.LANCER: 2.0, Foe.BOMBER: 2.0, Foe.SHOOTER: 1.5, Foe.SHIELD: 1.0}},
+	{"name": "The Cathedral", "rooms": 12, "boss": Foe.BELL_KING, "boss_hp": 55000.0, "threat": 9.3,
+		"mix": {Foe.RUSHER: 3.0, Foe.SPLITTER: 2.0, Foe.HEXER: 2.0, Foe.LANCER: 1.5, Foe.SHIELD: 1.2, Foe.BOMBER: 1.0}},
+]
+const THREAT_DEPTH := 0.6  # per room away from the start
+const THREAT_COOP := 0.75  # added once with two or more players, because blends grow faster than the party
+const SHIELD_THREAT := 2.0  # before this, one spell from the front is all a player has
+const ROOM_COUNT_BASE := 9.0
+const ROOM_COUNT_THREAT := 3.4
+const ROOM_SPAWN_TIME := 20.0
+const ROOM_HEAL := 0.15
+const ELITE_HP := 7.0
+const ELITE_DAMAGE := 1.3
+const ELITE_SIZE := 1.3
+const WELL_RADIUS := 1.4
+const WELL_DAMAGE := 5.0
 
 ## Key is low element * 6 + high element. Value: name, result element, shots, speed.
 const BLENDS := {

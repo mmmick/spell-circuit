@@ -11,6 +11,7 @@ var slot := 0
 var rng := RandomNumberGenerator.new()
 var _move := Vector2.ZERO
 var _dash := false
+var _maps := {}  # room serial -> own copy of the walls, with paths to the bot's goal
 
 
 func _init(slot_: int, seed_: int) -> void:
@@ -26,7 +27,52 @@ func think(sim: Sim) -> void:
 		if p.picks > 0:
 			_pick(sim, p)
 	elif sim.phase == Data.Phase.FIGHT and not p.downed:
-		_fight(sim, p)
+		if not sim.rooms.is_empty() and sim.rooms[sim.here].cleared:
+			_explore(sim, p)
+		else:
+			_fight(sim, p)
+
+
+## Visits everything on the floor before the boss.
+func _explore(sim: Sim, p: Sim.Player) -> void:
+	var r := sim.rooms[sim.here]
+	var goal := Vector2.ZERO
+	if r.used or not r.thing in [Data.Thing.CHEST, Data.Thing.FONT]:
+		if r.thing != Data.Thing.STAIRS:
+			var d := _next_door(sim)
+			goal = Sim.Dungeon.door_spot(r.half, d)
+	if not p.may_leave and sim._exit_at(r, p.pos) >= 0:
+		goal = sim.entry
+	var l: Sim.Layout = _maps.get(sim.room_serial)
+	if l == null:
+		_maps.clear()
+		l = Sim.Layout.new()
+		l.setup(r.half, r.tiles)
+		_maps[sim.room_serial] = l
+	l.flood(PackedVector2Array([goal]))
+	var way := (goal - p.pos).limit_length(1.0) if l.walks(p.pos, goal, 0.55) else l.downhill(p.pos, 0.5)
+	sim.set_input(slot, way, p.aim, p.pos, 0)
+
+
+func _next_door(sim: Sim) -> int:
+	var first := {sim.here: -1}
+	var queue: Array[int] = [sim.here]
+	var boss := -1
+	while not queue.is_empty():
+		var i: int = queue.pop_front()
+		if not sim.rooms[i].visited:
+			if sim.rooms[i].kind != Data.Room.BOSS:
+				return first[i]
+			boss = first[i]
+			continue
+		for d in 4:
+			if sim.rooms[i].links & (1 << d) == 0:
+				continue
+			for j in sim.rooms.size():
+				if sim.rooms[j].at == sim.rooms[i].at + Sim.Dungeon.DIRS[d] and not first.has(j):
+					first[j] = d if first[i] < 0 else first[i]
+					queue.append(j)
+	return maxi(boss, 0)
 
 
 func _fight(sim: Sim, p: Sim.Player) -> void:
@@ -41,17 +87,17 @@ func _fight(sim: Sim, p: Sim.Player) -> void:
 
 func _decide(sim: Sim, p: Sim.Player, target: Sim.Foe) -> void:
 	var push := -p.pos * 0.05
-	push += Vector2(_wall(p.pos.x, Sim.HALF_X), _wall(p.pos.y, Sim.HALF_Z))
+	push += Vector2(_wall(p.pos.x, sim.layout.half.x), _wall(p.pos.y, sim.layout.half.y))
 	for f in sim.foes:
 		var gap := p.pos - f.pos
 		var d := maxf(gap.length(), 0.1)
 		var fear := (2.5 if f.kind == Data.Foe.BOMBER else 1.6) if not f.boss else 6.0
 		if f.state == Sim.WINDUP:
 			fear *= 2.0
-			if d < float(Data.FOES[f.kind].reach) + 0.6 and f.time < 0.25 and f.kind != Data.Foe.SHOOTER:
+			if d < float(Data.FOES[f.kind].reach) + 0.6 and f.time < 0.25 and not f.kind in [Data.Foe.SHOOTER, Data.Foe.HEXER]:
 				_dash = true
 		push += gap / d * fear / d
-		if f.boss and f.attack == Sim.CHARGE and f.state in [Sim.WINDUP, Sim.ACT]:
+		if (f.kind == Data.Foe.LANCER or f.boss and f.attack == Sim.CHARGE) and f.state in [Sim.WINDUP, Sim.ACT]:
 			var dir := Vector2.from_angle(f.angle)
 			push += dir.orthogonal() * signf(dir.orthogonal().dot(gap)) * 4.0
 	for i in sim.epos.size():

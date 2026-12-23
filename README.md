@@ -4,10 +4,14 @@ A co-op roguelike ARPG for 1 to 4 players that runs in the browser. When two spe
 
 Play: https://mmmick.github.io/spell-circuit/
 
-Six classes, 18 spells, 6 runes, 12 passives, 12 waves, 2 bosses. After every wave each player picks new spells, passives or upgrades. The code, models, icons, sound effects and music were made with AI.
+Six classes, 18 spells, 6 runes, 12 passives. The host picks one of two modes:
+- **Dungeon**: three random floors of connected rooms with walls, pits and element pools. Fights lock the doors; each floor has a champion, a chest, a healing font and a boss.
+- **Arena**: 12 waves in one hall, 2 bosses.
+
+After every fight each player picks new spells, passives or upgrades. The code, models, icons, sound effects and music were made with AI.
 
 ## Controls
-WASD move, mouse aim, LMB / RMB / Q / E cast, Space dash, Esc settings. Stand near a fallen ally to revive them.
+WASD move, mouse aim, LMB / RMB / Q / E cast, Space dash, Esc settings. Stand near a fallen ally to revive them. In the dungeon, stand in a doorway to leave: right away when everybody is there (2 seconds on stairs), otherwise after 6 seconds. If you already stood there when the fight ended, step out and back in. The host can switch modes with M in the lobby.
 
 ## Multiplayer
 Press "Copy invite link" in the lobby. Players connect directly to each other (WebRTC, found through public Nostr relays); there is no game server. Players in a room can therefore see each other's IP address. Some networks block direct connections. The host must keep their tab visible, and the run ends if the host leaves. Only play with people you trust.

@@ -31,7 +31,7 @@ func forget() -> void:
 
 
 ## seconds: fight and pick time seen by this player.
-func refresh(snap: Dictionary, builds: Dictionary, own: int, is_host: bool, seconds: float) -> void:
+func refresh(snap: Dictionary, map: Dictionary, builds: Dictionary, own: int, is_host: bool, seconds: float) -> void:
 	var key := "%s %s %s %s" % [snap.phase, is_host, snap.players.keys(), builds.keys()]
 	if key == _seen:
 		return
@@ -39,7 +39,10 @@ func refresh(snap: Dictionary, builds: Dictionary, own: int, is_host: bool, seco
 	var won: bool = snap.phase == Data.Phase.WON
 	Kit.clear(_col)
 	_col.add_child(Kit.outlined("THE BELL IS SILENT" if won else "THE DARK TAKES YOU", 42, Kit.GOLD if won else Color(0.72, 0.68, 0.86), true))
-	_col.add_child(Kit.label("All %d waves beaten" % Data.LAST_WAVE if won else "You fell on wave %d of %d" % [snap.wave, Data.LAST_WAVE], 18, Kit.TEXT, true))
+	var how := "All %d waves beaten" % Data.LAST_WAVE if won else "You fell on wave %d of %d" % [snap.wave, Data.LAST_WAVE]
+	if map.get("mode", 0) == Data.Mode.DUNGEON:
+		how = "All %d floors cleared" % Data.FLOORS.size() if won else "You fell on floor %d of %d, %s" % [map.floor + 1, Data.FLOORS.size(), Data.FLOORS[map.floor].name]
+	_col.add_child(Kit.label(how, 18, Kit.TEXT, true))
 	var numbers := Kit.row(44)
 	numbers.alignment = BoxContainer.ALIGNMENT_CENTER
 	for n: Array in [[str(snap.kills), "Kills"], [str(snap.blends), "Blends"], ["%d:%02d" % [int(seconds) / 60, int(seconds) % 60], "Time"]]:

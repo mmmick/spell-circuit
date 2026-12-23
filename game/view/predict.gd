@@ -3,14 +3,16 @@ extends RefCounted
 ## The host's answer describes the past, so it is compared with where we were back then.
 
 const Data := preload("res://data.gd")
+const Layout := preload("res://sim/layout.gd")
 
 const SPEED := 6.0
 const DASH_SPEED := 19.0
 const DASH_TIME := 0.18
 const DASH_COOLDOWN := 2.5
-const LIMIT := Vector2(11.5, 7.5)
+const MARGIN := 0.5
 const PULL := 0.2
 
+var layout := Layout.new()
 var pos := Vector2.ZERO
 var active := false
 var dash_left := 0.0
@@ -50,7 +52,7 @@ func step(delta: float, move: Vector2, swift: int) -> void:
 	if dash_left > 0.0:
 		dash_left -= delta
 		v = _dash_dir * DASH_SPEED
-	pos = (pos + v * delta).clamp(-LIMIT, LIMIT)
+	pos = layout.slide(pos, pos + v * delta, MARGIN)
 	_times.append(_clock)
 	_path.append(pos)
 	if _times.size() > 120:
@@ -73,6 +75,6 @@ func correct(at: Vector2, age: float) -> void:
 		reset(at)
 		return
 	error *= PULL
-	pos += error
+	pos = layout.slide(pos, pos + error, MARGIN)
 	for i in _path.size():
 		_path[i] += error

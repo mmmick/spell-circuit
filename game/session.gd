@@ -5,6 +5,7 @@ extends RefCounted
 const Data := preload("res://data.gd")
 const Sim := preload("res://sim.gd")
 const Protocol := preload("res://protocol.gd")
+const Layout := preload("res://sim/layout.gd")
 
 const SNAP_TIME := 0.05
 const INPUT_TIME := 1.0 / 30.0
@@ -18,6 +19,8 @@ var sim: Sim
 var snap := {}
 var snap_age := 0.0
 var builds := {}
+var map := {}
+var layout := Layout.new()  # walls of the room in "map"
 var my_slot := 0
 var rtt := -1
 var status := ""
@@ -141,6 +144,10 @@ func set_ready(ready: bool) -> void:
 	_command(Protocol.CMD_READY, int(ready))
 
 
+func set_mode(mode: int) -> void:
+	_command(Protocol.CMD_MODE, mode)
+
+
 func pick(index: int) -> void:
 	_command(Protocol.CMD_PICK, index)
 
@@ -158,7 +165,7 @@ func stats() -> Dictionary:
 	return {"host": is_host, "slot": my_slot, "rtt": rtt, "seq": snap.get("seq", 0), "phase": snap.get("phase", 0),
 		"wave": snap.get("wave", 0), "players": snap.get("players", {}).size(), "foes": snap.get("foes", []).size(),
 		"projectiles": snap.get("pos", []).size(), "blends": snap.get("blends", 0), "kills": snap.get("kills", 0),
-		"stepMs": step_ms, "snapBytes": snap_bytes, "bad": _bad, "status": status}
+		"mode": map.get("mode", 0), "room": map.get("serial", 0), "stepMs": step_ms, "snapBytes": snap_bytes, "bad": _bad, "status": status}
 
 
 ## Every command goes through the same packet and checks, whoever gives it.
@@ -188,6 +195,8 @@ func _run_command(slot: int, b: PackedByteArray) -> void:
 			sim.pick(slot, c.value, c.serial)
 		Protocol.CMD_REROLL:
 			sim.reroll(slot, c.serial)
+		Protocol.CMD_MODE:
+			sim.set_mode(slot, c.value)
 
 
 ## Host: sends the state to everybody, including itself.
@@ -197,6 +206,10 @@ func _publish() -> void:
 		sim.builds_dirty = false
 		_builds_acc = 0.0
 		_broadcast(Protocol.builds(sim))
+		sim.map_dirty = true
+	if sim.map_dirty:  # always ahead of the first snapshot from a new room
+		sim.map_dirty = false
+		_broadcast(Protocol.map(sim))
 	var from := 0
 	while from < sim.events.size():
 		_broadcast(Protocol.events(sim.events, from))
@@ -222,7 +235,7 @@ func _state_packet(b: PackedByteArray) -> bool:
 			var s := Protocol.decode_snapshot(b, my_slot)
 			if s.is_empty():
 				_bad += 1
-			elif s.seq > snap.get("seq", 0):
+			elif s.seq > snap.get("seq", 0) and s.room == map.get("serial", -1):
 				snap = s
 				snap_age = 0.0
 		Protocol.EVENTS:
@@ -238,6 +251,15 @@ func _state_packet(b: PackedByteArray) -> bool:
 				_bad += 1
 			else:
 				builds = d
+		Protocol.MAP:
+			var m := Protocol.decode_map(b)
+			if m.is_empty():
+				_bad += 1
+			else:
+				if m.serial != map.get("serial", -1):
+					layout = Layout.new()
+					layout.setup(m.half, m.tiles)
+				map = m
 		_:
 			return false
 	return true
@@ -276,6 +298,7 @@ func _peer_left(peer: String) -> void:
 		my_slot = -1
 		snap = {}
 		builds = {}
+		map = {}
 		status = "Host left. Waiting for them to come back..."
 		# A reloaded host may have connected before the old one was seen leaving.
 		for other: String in _peers:
@@ -328,6 +351,7 @@ func _greet(peer: String, cls: int, token: int) -> void:
 		sim.add_player(slot, clampi(cls, 0, Data.CLASSES.size() - 1), token)
 	_send(peer, Protocol.welcome(_slots[peer]))
 	_send(peer, Protocol.builds(sim))
+	_send(peer, Protocol.map(sim))
 
 
 func _client_packet(peer: String, b: PackedByteArray) -> void:
@@ -339,6 +363,7 @@ func _client_packet(peer: String, b: PackedByteArray) -> void:
 		my_slot = b[2]
 		snap = {}
 		builds = {}
+		map = {}
 		snap_age = 0.0
 		host_away = false
 		waiting = 0.0

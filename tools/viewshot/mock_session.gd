@@ -10,6 +10,9 @@ var status := ""
 var snap := {}
 var snap_age := 0.0
 var builds := {}
+var map := {"mode": 0, "floor": 0, "serial": 0, "here": -1, "half": Vector2(12, 8), "thing": 0, "used": false, "cleared": true,
+	"tiles": preload("res://sim/layout.gd").new().tiles, "rooms": []}
+var layout := preload("res://sim/layout.gd").new()
 var stress := false
 var bots := 3
 var frozen_picks := false
@@ -72,6 +75,10 @@ func take_events() -> Array:
 func choose_class(cls: int) -> void:
 	if _phase == Data.Phase.LOBBY:
 		add_player(0, cls)
+
+
+func set_mode(_mode: int) -> void:
+	pass
 
 
 func set_ready(v: bool) -> void:
@@ -323,7 +330,7 @@ func cast(i: int, skill: int, at: Vector2) -> void:
 func _publish() -> void:
 	_seq += 1
 	snap_age = 0.0
-	snap = {"seq": _seq, "phase": _phase, "wave": _wave, "timer": _timer if _phase == Data.Phase.PICK else 0.0, "blends": _blends, "kills": _kills,
+	snap = {"exit": -1, "exit_left": 0.0, "seq": _seq, "phase": _phase, "wave": _wave, "timer": _timer if _phase == Data.Phase.PICK else 0.0, "blends": _blends, "kills": _kills,
 		"last_blend": _last, "boss_hp": _boss, "foes_left": _foes.size(), "players": _players.duplicate(true),
 		"foes": _foes.duplicate(true), "zones": _zones.duplicate(true), "beams": _beams.duplicate(true)}
 	var pos := PackedVector2Array()

@@ -3,6 +3,7 @@ extends RefCounted
 ## Layers: state <- spells <- foes <- sim.gd. No nodes and no rendering, so all of it runs headless.
 
 const Data := preload("res://data.gd")
+const Layout := preload("res://sim/layout.gd")
 
 const DT := 1.0 / 30.0
 const HALF_X := 12.0
@@ -17,6 +18,7 @@ const MAX_BIG := 32
 const MAX_GEN := 3
 const PLAYER_SPEED := 6.0
 const PLAYER_RADIUS := 0.35
+const PLAYER_MARGIN := 0.5  # distance kept from walls
 const WALL_HALF := 0.5
 ## Blend results may not use the last shots under the cap, so fresh casts always appear.
 const CAST_RESERVE := 60
@@ -61,6 +63,7 @@ class Player:
 	var serial := 0  # changes with every offer, so an old click cannot take a new card
 	var pick_time := 0.0
 	var away := false
+	var may_leave := false  # set once outside every exit, so nobody leaves without wanting to
 	var first_offer := true
 	var token := 0
 	var given := 0  # picks handed out in this run when the player left
@@ -93,7 +96,11 @@ class Foe:
 	var burn_time := 0.0
 	var burn_mask := 0
 	var boss := false
+	var elite := false
 	var called := false
+	# Refreshed now and then: whether the target can be shot at, and reached in a straight line.
+	var sight := true
+	var direct := true
 	# What the attack being wound up will hit. The attack itself uses the same numbers.
 	var tell := 0
 	var tell_size := 0.0
@@ -134,7 +141,11 @@ var rng := RandomNumberGenerator.new()
 var tick := 0
 var stress := false  # load test: caps stay full, nobody is hurt and the wave never ends
 var phase := Data.Phase.LOBBY
-var wave := 0
+var wave := 0  # in the dungeon: the floor, from 1
+var mode := Data.Mode.ARENA
+var layout := Layout.new()
+var entry := Vector2(0, 1)  # where the party comes in
+var room_threat := 1.0
 var blends := 0
 var kills := 0
 var last_blend := 0
@@ -231,8 +242,14 @@ func cell(p: Vector2) -> int:
 	return int((p.y + 9.0) * 2.0) * GRID_W + int((p.x + 13.0) * 2.0)
 
 
+## Keeps a point within the outline of the room. Walls inside it do not count.
 func inside(p: Vector2, margin: float = 0.5) -> Vector2:
-	return p.clamp(Vector2(-HALF_X + margin, -HALF_Z + margin), Vector2(HALF_X - margin, HALF_Z - margin))
+	return layout.bounded(p, margin)
+
+
+## How strong foes are, in arena waves.
+func threat() -> float:
+	return room_threat if mode == Data.Mode.DUNGEON else float(wave)
 
 
 func heal(p: Player, amount: float) -> void:
@@ -241,6 +258,8 @@ func heal(p: Player, amount: float) -> void:
 
 
 func heal_mask(mask: int, passive: int, cls: int) -> void:
+	if mode == Data.Mode.DUNGEON and foes.is_empty():
+		return  # no farming health in an empty room
 	for slot: int in players:
 		var p: Player = players[slot]
 		if mask & (1 << slot):
@@ -275,7 +294,7 @@ func nearest_player(at: Vector2) -> Player:
 	return found
 
 
-func spawn_foe(foe_kind: int, at: Vector2, hp_scale: float = 1.0) -> Foe:
+func spawn_foe(foe_kind: int, at: Vector2, hp_scale: float = 1.0, elite: bool = false) -> Foe:
 	if foes.size() >= MAX_FOES:
 		return null
 	var d: Dictionary = Data.FOES[foe_kind]
@@ -283,17 +302,20 @@ func spawn_foe(foe_kind: int, at: Vector2, hp_scale: float = 1.0) -> Foe:
 	f.id = _next_id
 	_next_id = _next_id % 65535 + 1
 	f.kind = foe_kind
-	f.boss = foe_kind == Data.Foe.WARDEN or foe_kind == Data.Foe.BELL_KING
-	f.pos = inside(at)
+	f.boss = Data.BOSSES.has(foe_kind)
+	f.elite = elite
+	f.radius = d.radius * (Data.ELITE_SIZE if elite else 1.0)
+	f.pos = layout.free_spot(at, maxf(f.radius, 0.5))
 	var extra := maxi(players.size() - 1, 0)
 	if f.boss:
 		f.max_hp = d.hp * (1.0 + Data.BOSS_HP_PLAYER * extra) * hp_scale
 	else:
-		f.max_hp = d.hp * pow(Data.FOE_HP_WAVE, maxi(wave - 1, 0)) * (1.0 + Data.FOE_HP_PLAYER * extra) * hp_scale
+		f.max_hp = d.hp * pow(Data.FOE_HP_WAVE, maxf(threat() - 1.0, 0.0)) * (1.0 + Data.FOE_HP_PLAYER * extra) * hp_scale
+	if elite:
+		f.max_hp *= Data.ELITE_HP
 	f.hp = f.max_hp
-	f.radius = d.radius
 	f.speed = d.speed
-	f.dmg = d.dmg * (1.0 + Data.FOE_DMG_WAVE * maxi(wave - 1, 0))
+	f.dmg = d.dmg * (1.0 + Data.FOE_DMG_WAVE * maxf(threat() - 1.0, 0.0)) * (Data.ELITE_DAMAGE if elite else 1.0)
 	f.cooldown = rng.randf_range(0.5, 1.5)
 	foes.append(f)
 	return f

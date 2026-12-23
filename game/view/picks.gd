@@ -1,5 +1,5 @@
 extends Control
-## Upgrade choice between waves.
+## Upgrade choice between fights.
 
 signal picked(index: int)
 signal rerolled
@@ -60,7 +60,7 @@ func arm(on: bool) -> void:
 	_cards.modulate.a = 1.0 if on else 0.55
 
 
-func refresh(snap: Dictionary, builds: Dictionary, own: int) -> void:
+func refresh(snap: Dictionary, map: Dictionary, builds: Dictionary, own: int) -> void:
 	var left: float = snap.timer
 	_timer.size.x = 420.0 * clampf(left / 30.0, 0.0, 1.0)
 	_timer.color = Kit.GOLD if left > 8.0 else Color(1.0, 0.95, 0.85)
@@ -73,12 +73,12 @@ func refresh(snap: Dictionary, builds: Dictionary, own: int) -> void:
 			waiting.append(slot)
 	waiting.sort()
 	_sub.text = "%d %s left    %d s" % [b.picks, "pick" if b.picks == 1 else "picks", ceili(left)] if b.picks > 0 else \
-		("The fight starts in %d s" % ceili(left) if waiting.is_empty() else "Waiting for the others    %d s" % ceili(left))
+		("Going on in %d s" % ceili(left) if waiting.is_empty() else "Waiting for the others    %d s" % ceili(left))
 	var key := var_to_str([b, waiting, snap.wave])
 	if key == _seen:
 		return
 	_seen = key
-	_title.text = "Choose your power" if b.picks > 0 else "Wave %d is next" % (snap.wave + 1)
+	_title.text = "Choose your power" if b.picks > 0 else ("Onward" if map.get("mode", 0) == Data.Mode.DUNGEON else "Wave %d is next" % (snap.wave + 1))
 	Kit.clear(_cards)
 	if b.picks > 0:
 		for i in b.offer.size():

@@ -4,6 +4,7 @@ extends Control
 signal class_chosen(cls: int)
 signal ready_toggled
 signal copy_link
+signal mode_chosen(mode: int)
 
 const Data := preload("res://data.gd")
 const Kit := preload("res://view/ui_kit.gd")
@@ -13,6 +14,8 @@ var _players := Kit.column(6)
 var _hint := Kit.label("", 14, Kit.DIM, true)
 var _ready_button: Button
 var _copy: Button
+var _modes: Array[Button] = []
+var _about := Kit.wrap("", 13, Kit.DIM, 240)
 var _seen := ""
 
 
@@ -51,6 +54,15 @@ func _ready() -> void:
 	side.offset_bottom = -70
 	side.custom_minimum_size.x = 270
 	var col := Kit.column(10)
+	var modes := Kit.row(8)
+	for m: Array in [[Data.Mode.DUNGEON, "Dungeon"], [Data.Mode.ARENA, "Arena"]]:
+		var b := Kit.button(m[1], func() -> void: mode_chosen.emit(m[0]), 16)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.set_meta("mode", m[0])
+		modes.add_child(b)
+		_modes.append(b)
+	col.add_child(modes)
+	col.add_child(_about)
 	col.add_child(_players)
 	_copy = Kit.button("Copy invite link", func() -> void:
 		copy_link.emit()
@@ -109,9 +121,9 @@ func _card(i: int) -> PanelContainer:
 	return p
 
 
-func refresh(players: Dictionary, own: int, online: bool, cls: int, timer: int) -> void:
+func refresh(players: Dictionary, own: int, online: bool, cls: int, timer: int, mode: int, is_host: bool) -> void:
 	_copy.visible = online
-	var key := "%s %d %d %d" % [online, own, cls, timer]
+	var key := "%s %d %d %d %d %s" % [online, own, cls, timer, mode, is_host]
 	for slot: int in players:
 		key += " %d:%d:%s" % [slot, players[slot].cls, players[slot].ready]
 	if key == _seen:
@@ -120,6 +132,13 @@ func refresh(players: Dictionary, own: int, online: bool, cls: int, timer: int) 
 	for i in _cards.size():
 		var on := i == cls
 		_cards[i].add_theme_stylebox_override("panel", Kit.box(Kit.RAISED if on else Kit.INK, Kit.GOLD if on else Kit.EDGE, 3 if on else 2, 9 if on else 10))
+	for b in _modes:
+		var on: bool = b.get_meta("mode") == mode
+		b.disabled = not is_host and not on
+		b.add_theme_color_override("font_color", Kit.GOLD if on else Kit.DIM)
+		b.add_theme_stylebox_override("normal", Kit.box(Kit.RAISED, Kit.GOLD if on else Kit.EDGE, 2, 7))
+	_about.text = ("%d random floors, a boss on each. 20 to 30 minutes" % Data.FLOORS.size() if mode == Data.Mode.DUNGEON
+		else "%d waves in one hall. About 15 minutes" % Data.LAST_WAVE) + ("" if is_host else ". The host chooses")
 	Kit.clear(_players)
 	_players.add_child(Kit.label("Players %d of 4" % players.size(), 16, Kit.GOLD))
 	var waiting := 0

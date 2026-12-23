@@ -18,8 +18,8 @@ sys.path.insert(0, str(HERE))
 import casters, foes, props, rig  # noqa: E402
 from kit import Kit, palette_material  # noqa: E402
 
-BOSSES = {"foe_warden", "foe_bell_king"}
-MAX_BYTES = 1_500_000
+BOSSES = {"foe_warden", "foe_bell_king", "foe_furnace"}
+MAX_BYTES = 1_650_000
 
 
 # No LODs: they would eat the silhouettes at this pixel size. Keeps the palette inside the

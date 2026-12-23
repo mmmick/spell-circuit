@@ -51,6 +51,16 @@ const begin = async (...pages) => {
   }
   return false;
 };
+// The room grows a bit from room to room, but its doors are always on the middle lines.
+const leave = async (...pages) => {
+  const { doors, room } = await stats(pages[0]);
+  const key = ['KeyW', 'KeyD', 'KeyS', 'KeyA'][[0, 1, 2, 3].find((d) => doors & (1 << d))];
+  // The party starts below the middle line; side doors are reached from there too.
+  await Promise.all(pages.map((p) => p.keyboard.down(key)));
+  const ok = await until(pages[0], (r) => window.SCNet.stats.room !== r, room, 12000);
+  await Promise.all(pages.map((p) => p.keyboard.up(key)));
+  return ok;
+};
 const joined = (p) => until(p, () => window.SCNet.stats.slot >= 0 && window.SCNet.stats.seq > 0);
 
 const parts = {
@@ -107,6 +117,35 @@ const parts = {
     check((await stats(again)).host === true, 'closed host tab reopened from its address hosts again');
     check((await stats(guest)).bad === 0, 'no malformed packets');
   },
+  async dungeon() {
+    const host = await open(base);
+    const guest = await open(await host.evaluate(() => window.SCNet.link));
+    check(await joined(guest), 'guest joined');
+    check((await stats(guest)).mode === 1, 'dungeon is the default, guest knows');
+    await guest.keyboard.press('KeyM');
+    await guest.waitForTimeout(300);
+    check((await stats(host)).mode === 1, 'guest cannot change the mode');
+    check(await begin(host, guest), 'run starts');
+    check(await until(guest, () => window.SCNet.stats.cleared && window.SCNet.stats.doors > 0, null, 5000), 'first room is open');
+    check(await leave(host, guest), 'both walk through a door');
+    check(await until(guest, (r) => window.SCNet.stats.room === r, (await stats(host)).room, 5000), 'guest is in the same room');
+    for (let i = 0; i < 6 && (await stats(host)).cleared; i++) {
+      // A chest or font room: pick, go back out and try on.
+      if ((await stats(host)).phase === PICK) await begin(host, guest);
+      await leave(host, guest);
+    }
+    check(await until(guest, () => !window.SCNet.stats.cleared && window.SCNet.stats.foes > 0, null, 10000), 'a fight begins behind it');
+    await play(host, guest);
+    await host.waitForTimeout(4000);
+    await guest.screenshot({ path: 'dist-test/dungeon.png' });
+    console.log('dungeon frame ms: host', await frames(host, 3000), 'guest', await frames(guest, 3000));
+    for (const p of [host, guest]) check((await stats(p)).bad === 0, 'no malformed packets');
+    // Single relays and the favicon may fail; only errors of the game itself count.
+    for (const p of [host, guest]) {
+      const own = p.errors.filter((e) => !/WebSocket|Failed to load resource/.test(e));
+      check(own.length === 0, 'no script errors ' + own.slice(0, 3).join(' | '));
+    }
+  },
   async room() {
     const host = await open(base);
     const link = await host.evaluate(() => window.SCNet.link);
@@ -126,6 +165,8 @@ const parts = {
     const guest = await open(await host.evaluate(() => window.SCNet.link));
     check(await joined(guest), 'guest joined');
     await guest.keyboard.press('Digit3');
+    await host.keyboard.press('KeyM'); // the arena, to stay comparable with older numbers
+    check(await until(guest, () => window.SCNet.stats.mode === 0, null, 5000), 'host changes the mode for everybody');
     check(await begin(host, guest), 'fight starts');
     await play(host, guest);
     await host.waitForTimeout(3000);

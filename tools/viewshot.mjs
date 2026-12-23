@@ -1,6 +1,6 @@
 // Saves pictures of every screen, using fake data in a real window.
-// node tools/viewshot.mjs [output folder] [--only=screens|sizes|real]
-// "real" plays the actual session with input events instead of fake data, and checks the result.
+// node tools/viewshot.mjs [output folder] [--only=screens|sizes|real|dungeon]
+// "real" and "dungeon" play the actual session with input events instead of fake data, and check the result.
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,4 +30,4 @@ const run = (a, ms) => {
 };
 if (!args.includes('--no-import')) run(['--headless', '--path', work, '--import'], 90000);
 const only = args.filter((a) => a.startsWith('--only='));
-process.exit(run(['--path', work, '--script', 'res://shoot.gd', '--', ...(only.includes('--only=real') ? [] : ['--mock']), '--out=' + out, ...only], 58000) ?? 1);
+process.exit(run(['--path', work, '--script', 'res://shoot.gd', '--', ...(only.includes('--only=real') || only.includes('--only=dungeon') ? [] : ['--mock']), '--out=' + out, ...only], 90000) ?? 1);

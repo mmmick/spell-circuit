@@ -22,6 +22,10 @@ func _run() -> void:
 	main = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await _wait(1.2)
+	if only == "dungeon":
+		await _dungeon()
+		quit()
+		return
 	if only == "real":
 		await _real()
 		quit()
@@ -132,6 +136,9 @@ func _gallery(s: RefCounted) -> void:
 ## Plays the real game with real input events and checks what the view makes of it.
 func _real() -> void:
 	var s: RefCounted = main.session
+	_key(KEY_M)
+	await _wait(0.3)
+	_check(s.map.mode == Data.Mode.ARENA, "M changes the mode")
 	_click(main.lobby._cards[3])
 	await _wait(0.3)
 	_check(s.snap.players[0].cls == 3, "clicking a class card chooses the class")
@@ -142,10 +149,10 @@ func _real() -> void:
 	await _shot("real_pick")
 	var kinds: int = s.builds[0].rerolls
 	_key(KEY_R)
-	await _wait(0.3)
+	await _wait(0.6)  # new cards ignore input for 0.35 s
 	_check(s.builds[0].rerolls == kinds - 1, "R rerolls")
 	_click(main.picks._cards.get_child(1))
-	await _wait(0.3)
+	await _wait(0.6)
 	_check(s.builds[0].picks == 1, "clicking a card picks it")
 	_key(KEY_1)
 	await _wait(0.4)
@@ -203,7 +210,7 @@ func _real() -> void:
 	_check(main.phase == Data.Phase.PICK, "next pick after the wave")
 	for i in 3:
 		_key(KEY_1)
-		await _wait(0.25)
+		await _wait(0.6)
 	await _until(Data.Phase.FIGHT, 5.0)
 	_fill_real(s)
 	await _wait(5.0)
@@ -218,6 +225,48 @@ func _real() -> void:
 	await _wait(0.4)
 	_check(main.phase == Data.Phase.LOBBY, "restart leads to the lobby")
 	await _shot("real_lobby_again", 1.0)
+
+
+## Real rooms of every floor, one picture each.
+func _dungeon() -> void:
+	var s: RefCounted = main.session
+	await _shot("d_lobby")
+	s.set_ready(true)
+	for i in 2:
+		await _wait(0.6)
+		s.pick(0)
+	await _until(Data.Phase.FIGHT, 6.0)
+	_check(s.map.here == 0 and s.sim.rooms.size() == Data.FLOORS[0].rooms, "dungeon starts")
+	await _shot("d_start", 0.8)
+	_fill_real(s)
+	for number in 3:
+		if number > 0:
+			s.sim._enter_floor(number + 1)
+			await _shot("d_floor%d" % (number + 1), 1.0)
+		var seen := {}
+		for i in range(1, s.sim.rooms.size()):
+			var kind: int = s.sim.rooms[i].kind
+			if seen.get(kind, 0) >= 2:
+				continue
+			seen[kind] = seen.get(kind, 0) + 1
+			s.sim._enter_room(i, -1)
+			s.sim.players[0].safe = 99.0
+			await _wait(0.2)
+			var t := Time.get_ticks_usec()
+			main.room.build(s.map)
+			print("stress: room built in %.1f ms" % ((Time.get_ticks_usec() - t) / 1000.0))
+			_mouse(main.size / 2 + Vector2(200, -60), true)
+			await _shot("d_%d_%s_%d" % [number + 1, ["start", "fight", "elite", "chest", "font", "boss"][kind], i], 1.6)
+			if kind == Data.Room.BOSS and number == 0:
+				s.sim.clear_world()
+				s.sim._queue.clear()
+				await _until(Data.Phase.PICK, 2.0)
+				for k in 3:
+					await _wait(0.5)
+					s.pick(0)
+				await _until(Data.Phase.FIGHT, 4.0)
+				await _shot("d_stairs", 0.8)
+			_mouse(main.size / 2, false)
 
 
 func _fill_real(s: RefCounted) -> void:

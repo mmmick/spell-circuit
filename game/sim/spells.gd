@@ -179,6 +179,8 @@ func _cast_once(p: Player, i: int, factor: float) -> void:
 	var radius: float = s.radius
 	var angle := p.aim.angle()
 	var muzzle := inside(p.pos + p.aim * 0.6, 0.1)
+	if layout.walls[cell(muzzle)]:
+		muzzle = p.pos
 	var target := inside(p.cursor)
 	var side := p.aim.orthogonal()
 	var split := bits & SPLIT != 0
@@ -266,7 +268,8 @@ func _fire_beam(from: Vector2, angle: float, el: int, damage: float, mask: int, 
 	var dir := Vector2.from_angle(angle)
 	var sparks := 0
 	for leg in bounce + 1:
-		var to := _wall_hit(from, dir)
+		var to := inside(from + dir * layout.ray(from, dir, 100.0), 0.0)
+		var along_x := layout.hit_x
 		add_beam(from, to, el, lifetime)
 		var first: Foe = null
 		var first_d := INF
@@ -317,20 +320,11 @@ func _fire_beam(from: Vector2, angle: float, el: int, damage: float, mask: int, 
 					_born.append([z.pos, angle, el, z.count, z.spread, 11.0, 1, 0, damage * 0.6, mask | z.mask])
 		if leg == bounce:
 			break
-		if absf(to.x) >= HALF_X - 0.02:
+		if along_x:
 			dir.x = -dir.x
 		else:
 			dir.y = -dir.y
 		from = to
-
-
-func _wall_hit(from: Vector2, dir: Vector2) -> Vector2:
-	var t := 100.0
-	if absf(dir.x) > 0.0001:
-		t = minf(t, (signf(dir.x) * HALF_X - from.x) / dir.x)
-	if absf(dir.y) > 0.0001:
-		t = minf(t, (signf(dir.y) * HALF_Z - from.y) / dir.y)
-	return inside(from + dir * maxf(t, 0.0), 0.0)
 
 
 # Zones ----------------------------------------------------------------------------------------
@@ -425,6 +419,7 @@ func _impact(z: Zone) -> void:
 
 func _step_shots() -> void:
 	var count := pos.size()
+	var walls := layout.walls
 	_dead.resize(count)
 	_dead.fill(0)
 	_next.resize(count)
@@ -446,17 +441,9 @@ func _step_shots() -> void:
 			p = _orbit(i)
 			if _dead[i]:
 				continue
-		if absf(p.x) > HALF_X or absf(p.y) > HALF_Z:
-			var out := p
-			p = p.clamp(Vector2(-HALF_X, -HALF_Z), Vector2(HALF_X, HALF_Z))
-			if bounces[i] > 0:
-				bounces[i] -= 1
-				if absf(out.x) > HALF_X:
-					vel[i] = Vector2(-vel[i].x, vel[i].y)
-				if absf(out.y) > HALF_Z:
-					vel[i] = Vector2(vel[i].x, -vel[i].y)
-			elif not big:
-				_finish(i, p)
+		elif walls[int((p.y + 9.0) * 2.0) * GRID_W + int((p.x + 13.0) * 2.0)]:
+			p = _hit_wall(i, p)
+			if _dead[i]:
 				continue
 		pos[i] = p
 		var c := int((p.y + 9.0) * 2.0) * GRID_W + int((p.x + 13.0) * 2.0)
@@ -488,6 +475,28 @@ func _step_shots() -> void:
 		if _dead[i]:
 			remove_shot(i)
 	_spawn_born()
+
+
+## A shot has moved into a wall: it bounces, ends there or, if it is an orb, slides along.
+func _hit_wall(i: int, p: Vector2) -> Vector2:
+	var from := pos[i]
+	var big := kind[i] != SHOT
+	if not big and (bounces[i] <= 0 or layout.walls[cell(from)]):
+		_finish(i, from)
+		return from
+	var x_free := layout.walls[cell(Vector2(p.x, from.y))] == 0
+	var y_free := layout.walls[cell(Vector2(from.x, p.y))] == 0
+	if bounces[i] > 0:
+		bounces[i] -= 1
+		var v := vel[i]
+		if x_free == y_free:
+			vel[i] = -v
+		else:
+			vel[i] = Vector2(v.x, -v.y) if x_free else Vector2(-v.x, v.y)
+		return from
+	if x_free:
+		return Vector2(p.x, from.y)
+	return Vector2(from.x, p.y) if y_free else from
 
 
 func _spawn_born() -> void:
@@ -602,7 +611,7 @@ func _pull() -> void:
 				vel[i] = vel[i].lerp((at - pos[i]).normalized() * maxf(vel[i].length(), 4.0), 0.12)
 		for f in foes:
 			if not f.boss and at.distance_squared_to(f.pos) < 9.0:
-				f.pos = f.pos.move_toward(at, 3.0 * DT)
+				f.pos = layout.slide(f.pos, f.pos.move_toward(at, 3.0 * DT), f.radius)
 
 
 func _enter_zones(i: int, bits: int) -> void:
